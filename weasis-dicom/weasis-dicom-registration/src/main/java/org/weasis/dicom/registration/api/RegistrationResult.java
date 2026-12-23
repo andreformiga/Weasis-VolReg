@@ -24,6 +24,10 @@ import java.util.Objects;
  *       DICOM {@code FrameOfReferenceTransformationMatrix (3006,00C6)} attribute of Spatial
  *       Registration Storage ({@code 1.2.840.10008.5.1.4.1.1.66.1}).
  * </ul>
+ *
+ * <p>{@code startDisagreementMm} is the largest distance between the points mapped by two
+ * independent registrations of the same pair, or NaN when that check was not run. A large value
+ * means the result is unreliable.
  */
 public record RegistrationResult(
     double[] fixedToMovingLps4x4,
@@ -34,7 +38,32 @@ public record RegistrationResult(
     String fixedSeriesInstanceUid,
     String movingSeriesInstanceUid,
     String fixedFrameOfReferenceUid,
-    String movingFrameOfReferenceUid) {
+    String movingFrameOfReferenceUid,
+    double startDisagreementMm) {
+
+  /** Result without a second-start check ({@code startDisagreementMm} is NaN). */
+  public RegistrationResult(
+      double[] fixedToMovingLps4x4,
+      double[] movingToFixedLps4x4,
+      double finalMetricValue,
+      int iterations,
+      String stopConditionDescription,
+      String fixedSeriesInstanceUid,
+      String movingSeriesInstanceUid,
+      String fixedFrameOfReferenceUid,
+      String movingFrameOfReferenceUid) {
+    this(
+        fixedToMovingLps4x4,
+        movingToFixedLps4x4,
+        finalMetricValue,
+        iterations,
+        stopConditionDescription,
+        fixedSeriesInstanceUid,
+        movingSeriesInstanceUid,
+        fixedFrameOfReferenceUid,
+        movingFrameOfReferenceUid,
+        Double.NaN);
+  }
 
   public RegistrationResult {
     Objects.requireNonNull(fixedToMovingLps4x4, "fixedToMovingLps4x4 must not be null");
