@@ -9,6 +9,7 @@
  */
 package org.weasis.core.api.gui.util;
 
+import java.awt.Component;
 import java.awt.Font;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
@@ -38,6 +39,7 @@ public abstract class SliderChangeListener extends MouseActionAdapter
   protected volatile boolean triggerWhenAdjusting;
   protected Double realMin;
   protected Double realMax;
+  private volatile boolean wrapCursor;
 
   protected SliderChangeListener(
       Feature<? extends ActionState> action, int min, int max, int value) {
@@ -359,9 +361,11 @@ public abstract class SliderChangeListener extends MouseActionAdapter
             (modifier & mask) == 0 ? 1.0 : (modifier & mask) == mask ? 5.0 : 2.5;
         double val = (position - lastPosition) * getMouseSensitivity() * acceleratorKey;
         if (MathUtil.isEqualToZero(val)) {
+          wrapCursor(e, position);
           return;
         }
         lastPosition = position;
+        wrapCursor(e, position);
         if (isInverse()) {
           dragAccumulator -= val;
         } else {
@@ -380,6 +384,23 @@ public abstract class SliderChangeListener extends MouseActionAdapter
           setSliderValue((int) Math.floor(dragAccumulator));
         }
       }
+    }
+  }
+
+  public void setWrapCursor(boolean wrapCursor) {
+    this.wrapCursor = wrapCursor;
+  }
+
+  /** Keeps the pointer in the view during a drag and re-bases the drag on the new position. */
+  private void wrapCursor(MouseEvent e, int position) {
+    if (!wrapCursor || !(e.getComponent() instanceof Component c)) {
+      return;
+    }
+    int size = isMoveOnX() ? c.getWidth() : c.getHeight();
+    int shift = CursorWrap.shift(position, size);
+    if (shift != 0
+        && (isMoveOnX() ? CursorWrap.movePointer(shift, 0) : CursorWrap.movePointer(0, shift))) {
+      lastPosition += shift;
     }
   }
 
