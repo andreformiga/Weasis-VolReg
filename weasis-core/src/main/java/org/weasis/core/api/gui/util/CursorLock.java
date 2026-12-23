@@ -19,29 +19,28 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Keeps the pointer inside a component while a drag adjusts a value: when it reaches an edge it is
- * moved to the opposite side, so that the drag never stops at the border of the view.
+ * put back on that edge, so that the pointer never leaves the view while the drag goes on.
  */
-public final class CursorWrap {
-  private static final Logger LOGGER = LoggerFactory.getLogger(CursorWrap.class);
+public final class CursorLock {
+  private static final Logger LOGGER = LoggerFactory.getLogger(CursorLock.class);
 
-  /** Distance in pixels from the edge at which the pointer is moved. */
+  /** Distance in pixels kept between the pointer and the edge of the component. */
   public static final int MARGIN = 3;
 
   private static Robot robot;
   private static boolean unavailable;
 
-  private CursorWrap() {}
+  private CursorLock() {}
 
-  /**
-   * Shift to add to a coordinate to bring it back inside {@code [MARGIN, size - MARGIN]} by whole
-   * periods, or 0 when it is already inside or the size is too small to wrap.
-   */
+  /** Shift to add to a coordinate to bring it back inside {@code [MARGIN, size - MARGIN]}. */
   public static int shift(int position, int size) {
-    int span = size - 2 * MARGIN;
-    if (span < 2 * MARGIN || (position >= MARGIN && position <= size - MARGIN)) {
+    if (size < 2 * MARGIN) {
       return 0;
     }
-    return Math.floorMod(position - MARGIN, span) + MARGIN - position;
+    if (position < MARGIN) {
+      return MARGIN - position;
+    }
+    return position > size - MARGIN ? size - MARGIN - position : 0;
   }
 
   /** Moves the pointer by the given offset in screen pixels; returns false when it cannot. */
@@ -61,7 +60,7 @@ public final class CursorWrap {
       robot.mouseMove(p.x + dx, p.y + dy);
       return true;
     } catch (AWTException | SecurityException e) {
-      LOGGER.warn("Cannot move the pointer, the cursor will not wrap during window/level", e);
+      LOGGER.warn("Cannot move the pointer, the cursor will not be locked during window/level", e);
       unavailable = true;
       return false;
     }

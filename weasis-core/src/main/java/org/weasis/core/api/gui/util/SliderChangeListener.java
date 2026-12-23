@@ -39,7 +39,7 @@ public abstract class SliderChangeListener extends MouseActionAdapter
   protected volatile boolean triggerWhenAdjusting;
   protected Double realMin;
   protected Double realMax;
-  private volatile boolean wrapCursor;
+  private volatile boolean lockCursor;
 
   protected SliderChangeListener(
       Feature<? extends ActionState> action, int min, int max, int value) {
@@ -361,11 +361,11 @@ public abstract class SliderChangeListener extends MouseActionAdapter
             (modifier & mask) == 0 ? 1.0 : (modifier & mask) == mask ? 5.0 : 2.5;
         double val = (position - lastPosition) * getMouseSensitivity() * acceleratorKey;
         if (MathUtil.isEqualToZero(val)) {
-          wrapCursor(e, position);
+          lockCursor(e, position);
           return;
         }
         lastPosition = position;
-        wrapCursor(e, position);
+        lockCursor(e, position);
         if (isInverse()) {
           dragAccumulator -= val;
         } else {
@@ -387,19 +387,19 @@ public abstract class SliderChangeListener extends MouseActionAdapter
     }
   }
 
-  public void setWrapCursor(boolean wrapCursor) {
-    this.wrapCursor = wrapCursor;
+  public void setLockCursor(boolean lockCursor) {
+    this.lockCursor = lockCursor;
   }
 
-  /** Keeps the pointer in the view during a drag and re-bases the drag on the new position. */
-  private void wrapCursor(MouseEvent e, int position) {
-    if (!wrapCursor || !(e.getComponent() instanceof Component c)) {
+  /** Puts the pointer back on the edge of the view during a drag and re-bases the drag there. */
+  private void lockCursor(MouseEvent e, int position) {
+    if (!lockCursor || !(e.getComponent() instanceof Component c)) {
       return;
     }
     int size = isMoveOnX() ? c.getWidth() : c.getHeight();
-    int shift = CursorWrap.shift(position, size);
+    int shift = CursorLock.shift(position, size);
     if (shift != 0
-        && (isMoveOnX() ? CursorWrap.movePointer(shift, 0) : CursorWrap.movePointer(0, shift))) {
+        && (isMoveOnX() ? CursorLock.movePointer(shift, 0) : CursorLock.movePointer(0, shift))) {
       lastPosition += shift;
     }
   }

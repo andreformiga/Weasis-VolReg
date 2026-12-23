@@ -154,7 +154,7 @@ public interface ViewCanvas<E extends ImageElement>
       if (win != null) {
         win.setButtonMaskEx(win.getButtonMaskEx() | buttonMask);
         win.setMoveOnX(true);
-        setWrapCursor(win);
+        setLockCursor(win);
         c.addMouseListener(win);
         c.addMouseMotionListener(win);
       }
@@ -170,15 +170,15 @@ public interface ViewCanvas<E extends ImageElement>
     if (actionName.equals(ActionW.WINLEVEL.cmd())
         || actionName.equals(ActionW.WINDOW.cmd())
         || actionName.equals(ActionW.LEVEL.cmd())) {
-      setWrapCursor(adapter);
+      setLockCursor(adapter);
     }
     c.addMouseListener(adapter);
     c.addMouseMotionListener(adapter);
   }
 
-  private static void setWrapCursor(MouseActionAdapter adapter) {
+  private static void setLockCursor(MouseActionAdapter adapter) {
     if (adapter instanceof SliderChangeListener slider) {
-      slider.setWrapCursor(true);
+      slider.setLockCursor(true);
     }
   }
 
