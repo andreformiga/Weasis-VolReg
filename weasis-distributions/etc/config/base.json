@@ -150,6 +150,13 @@
       "category": "FELIX_INSTALL"
     },
     {
+      "code": "felix.auto.start.80",
+      "value": "${dollar}{weasis.codebase.url}/bundle/weasis-dicom-registration-${app.version}.jar${xz.ext}",
+      "description": "DICOM 3D registration (Windows x64)",
+      "type": "A",
+      "category": "FELIX_INSTALL"
+    },
+    {
       "code": "felix.auto.start.100",
       "value": "${dollar}{weasis.codebase.url}/bundle/weasis-base-viewer2d-${app.version}.jar${xz.ext}",
       "description": "Viewer 2D for standard images",
