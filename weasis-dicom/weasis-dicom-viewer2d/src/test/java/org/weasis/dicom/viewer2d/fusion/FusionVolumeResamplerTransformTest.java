@@ -151,4 +151,24 @@ class FusionVolumeResamplerTransformTest {
       assertEquals(plain[i], ignored[i], 1e-6);
     }
   }
+
+  @Test
+  void inverseMatrixRecoversTheFixedPlanePoints() {
+    // Rigid inverse: R^T and -R^T * t.
+    double[] inverse = {0, 1, 0, -20, -1, 0, 0, 10, 0, 0, 1, -30, 0, 0, 0, 1};
+    float[][] moving = {sample(RIGID, 0), sample(RIGID, 1), sample(RIGID, 2)};
+    for (int r = 0; r < HEIGHT; r++) {
+      for (int c = 0; c < WIDTH; c++) {
+        int i = r * WIDTH + c;
+        double[] fixed = expected(IDENTITY, r, c);
+        double x = moving[0][i];
+        double y = moving[1][i];
+        double z = moving[2][i];
+        assertEquals(inverse[0] * x + inverse[1] * y + inverse[2] * z + inverse[3], fixed[0], 1e-2);
+        assertEquals(inverse[4] * x + inverse[5] * y + inverse[6] * z + inverse[7], fixed[1], 1e-2);
+        assertEquals(
+            inverse[8] * x + inverse[9] * y + inverse[10] * z + inverse[11], fixed[2], 1e-2);
+      }
+    }
+  }
 }
