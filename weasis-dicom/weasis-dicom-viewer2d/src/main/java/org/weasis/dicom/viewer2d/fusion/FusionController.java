@@ -152,6 +152,19 @@ public final class FusionController {
         reconstructComparison(container, fixedView, movingView, baseSeries, overlaySeries, matrix);
         return;
       }
+      if (openSecondPane(container, baseSeries)
+          && container.getSelectedViewCanvas() != null
+          && viewOf(container, baseSeries) instanceof View2d fixedAfterLayout
+          && otherPaneView(container, fixedAfterLayout) != null) {
+        reconstructComparison(
+            container,
+            fixedAfterLayout,
+            otherPaneView(container, fixedAfterLayout),
+            baseSeries,
+            overlaySeries,
+            matrix);
+        return;
+      }
     }
     FusionWindow provisional = provisionalWindow(overlaySeries);
     for (ViewCanvas<DicomImageElement> view : views) {
@@ -166,6 +179,38 @@ public final class FusionController {
     }
     EventManager.getInstance().refreshFusionWindowControl();
     buildVolume(overlaySeries);
+  }
+
+  /** Switches to two side-by-side panes when the container shows a single one. */
+  private static boolean openSecondPane(
+      View2dContainer container, MediaSeries<DicomImageElement> baseSeries) {
+    if (untiledViews(container).size() < 2) {
+      container.changeLayoutModel(ImageViewerPlugin.VIEWS_1x2);
+    }
+    return untiledViews(container).size() >= 2 && viewOf(container, baseSeries) != null;
+  }
+
+  private static List<ViewCanvas<DicomImageElement>> untiledViews(View2dContainer container) {
+    return container.getViewportPanes().stream()
+        .filter(viewport -> !viewport.isTiled())
+        .map(viewport -> viewport.getSelectedCanvas())
+        .toList();
+  }
+
+  private static ViewCanvas<DicomImageElement> viewOf(
+      View2dContainer container, MediaSeries<DicomImageElement> series) {
+    return untiledViews(container).stream()
+        .filter(view -> view.getSeries() == series)
+        .findFirst()
+        .orElse(null);
+  }
+
+  private static ViewCanvas<DicomImageElement> otherPaneView(
+      View2dContainer container, ViewCanvas<DicomImageElement> fixedView) {
+    return untiledViews(container).stream()
+        .filter(view -> view != fixedView)
+        .findFirst()
+        .orElse(null);
   }
 
   private static void reconstructComparison(
