@@ -539,6 +539,36 @@
 
   <profiles>
     <profile>
+      <id>volume-registration</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-dependency-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>copy-registration-bundle</id>
+                <phase>process-resources</phase>
+                <goals>
+                  <goal>copy</goal>
+                </goals>
+                <configuration>
+                  <artifactItems>
+                    <artifactItem>
+                      <groupId>org.weasis.dicom</groupId>
+                      <artifactId>weasis-dicom-registration</artifactId>
+                      <version>${app.version}</version>
+                      <outputDirectory>${tmp.bundle.dir}</outputDirectory>
+                    </artifactItem>
+                  </artifactItems>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
       <id>compressXZ</id>
       <properties>
         <xz.ext>.xz</xz.ext>

@@ -70,8 +70,10 @@ jobs:
       - name: Build with Maven
         shell: bash
         run: |
-          mvn -B clean install
-          mvn -B -P compressXZ -f weasis-distributions clean package
+          mvn -B clean
+          weasis-dicom/weasis-dicom-registration/scripts/fetch-simpleitk-win64.sh
+          mvn -B install -Pvolume-registration
+          mvn -B -P compressXZ,volume-registration -f weasis-distributions clean package
           file="weasis-distributions/target/native-dist/weasis-native.zip"
           sha256sum "$file" >> "$file.sha256"
 
