@@ -26,6 +26,8 @@ import java.util.Objects;
  *     1.0, 0.0})
  * @param alignGeometryCenters if true, initialize from the geometric centers (GEOMETRY); if false,
  *     from the intensity centers of mass (MOMENTS)
+ * @param verifyWithSecondStart if true, registers a second time from the other initialization with
+ *     another random sampling and reports how much the two results differ
  */
 public record RegistrationParameters(
     int histogramBins,
@@ -36,7 +38,31 @@ public record RegistrationParameters(
     double relaxationFactor,
     long[] shrinkFactors,
     double[] smoothingSigmasMm,
-    boolean alignGeometryCenters) {
+    boolean alignGeometryCenters,
+    boolean verifyWithSecondStart) {
+
+  public RegistrationParameters(
+      int histogramBins,
+      double samplingPercentage,
+      double learningRate,
+      double minStep,
+      int maxIterations,
+      double relaxationFactor,
+      long[] shrinkFactors,
+      double[] smoothingSigmasMm,
+      boolean alignGeometryCenters) {
+    this(
+        histogramBins,
+        samplingPercentage,
+        learningRate,
+        minStep,
+        maxIterations,
+        relaxationFactor,
+        shrinkFactors,
+        smoothingSigmasMm,
+        alignGeometryCenters,
+        false);
+  }
 
   public RegistrationParameters {
     if (histogramBins < 8) {
@@ -66,6 +92,7 @@ public record RegistrationParameters(
         0.5,
         new long[] {4L, 2L, 1L},
         new double[] {2.0, 1.0, 0.0},
+        true,
         true);
   }
 }
