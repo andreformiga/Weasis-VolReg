@@ -154,7 +154,8 @@ public final class FusionVolumeResampler {
       if (tlhc == null || row == null || column == null || spacing == null) {
         return null;
       }
-      // Linearity of affine/rigid transform T(tlhc + r*dc + c*dr) = (R*tlhc + o) + r*(R*dc) + c*(R*dr):
+      // Linearity of affine/rigid transform T(tlhc + r*dc + c*dr) = (R*tlhc + o) + r*(R*dc) +
+      // c*(R*dr):
       // transforming these 3 vectors once per plane adds zero per-pixel overhead in ResampleTask.
       if (fixedToMovingLps4x4 != null && fixedToMovingLps4x4.length == 16) {
         return new PlaneVectors(
