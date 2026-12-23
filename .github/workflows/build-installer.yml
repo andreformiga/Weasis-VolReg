@@ -1,3 +1,4 @@
+# Manual workflow: run it from the Actions tab.
 name: Build installers
 on:
   workflow_dispatch:
