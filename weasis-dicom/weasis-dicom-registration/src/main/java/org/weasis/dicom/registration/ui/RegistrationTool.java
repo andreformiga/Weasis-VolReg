@@ -11,6 +11,7 @@ package org.weasis.dicom.registration.ui;
 
 import bibliothek.gui.dock.common.CLocation;
 import java.awt.Component;
+import java.awt.event.HierarchyEvent;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
@@ -137,6 +138,12 @@ public class RegistrationTool extends PluginTool {
     runBtn.addActionListener(e -> startRegistrationWorker());
     cancelBtn.addActionListener(e -> cancelFlag.set(true));
     resetBtn.addActionListener(e -> resetRegistration());
+    addHierarchyListener(
+        e -> {
+          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+            reloadAvailableSeries();
+          }
+        });
   }
 
   /** Aligns the pair on the shared patient coordinates, undoing any computed registration. */
