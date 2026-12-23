@@ -98,6 +98,12 @@ public class FusionOp extends AbstractOp {
   /** PET opacity (0.0 to 1.0). */
   public static final String P_OPACITY_OVERLAY = "fusion.opacity.overlay";
 
+  /**
+   * Number of checkerboard tiles across the image width (Integer); 0 or absent blends the overlay
+   * normally. With a checkerboard, the overlay replaces the base in every other tile.
+   */
+  public static final String P_CHECKERBOARD_TILE = "fusion.checkerboard.tile";
+
   /** The current base (CT/MR) image element. */
   public static final String P_BASE_IMAGE = "fusion.base.image";
 
@@ -181,6 +187,7 @@ public class FusionOp extends AbstractOp {
       setParam(P_FUSION_VOLUME, null);
       setParam(P_FUSION_WINDOW, null);
       setParam(P_FUSION_TRANSFORM, null);
+      setParam(P_CHECKERBOARD_TILE, null);
       clearCache();
     } else if (OpEvent.SERIES_CHANGE.equals(type)) {
       setParam(P_BASE_IMAGE, null);
@@ -194,6 +201,7 @@ public class FusionOp extends AbstractOp {
         setParam(P_FUSION_VOLUME, null);
         setParam(P_FUSION_WINDOW, null);
         setParam(P_FUSION_TRANSFORM, null);
+        setParam(P_CHECKERBOARD_TILE, null);
       }
     }
   }
@@ -243,7 +251,11 @@ public class FusionOp extends AbstractOp {
     if (overlayImg == null) {
       return baseSource;
     }
-    return compositeOver(baseSource, overlayImg, baseOpacity, overlayOpacity);
+    int tile = getParam(P_CHECKERBOARD_TILE, Integer.class, 0);
+    if (tile > 0) {
+      overlayOpacity = 1.0;
+    }
+    return compositeOver(baseSource, overlayImg, baseOpacity, overlayOpacity, tile);
   }
 
   /** Builds (or retrieves from cache) the ABGR PET overlay aligned to the CT pixel grid. */
@@ -387,7 +399,11 @@ public class FusionOp extends AbstractOp {
    * PET * a}, where {@code a = (overlayAlpha / 255) * overlayOpacity}.
    */
   private static PlanarImage compositeOver(
-      PlanarImage baseSource, PlanarImage overlayImg, double baseOpacity, double overlayOpacity) {
+      PlanarImage baseSource,
+      PlanarImage overlayImg,
+      double baseOpacity,
+      double overlayOpacity,
+      int checkerTilesAcross) {
     Mat baseBgr = toBgr8U(baseSource.toMat());
     Mat overlay = overlayImg.toMat();
     if (overlay.width() != baseBgr.width() || overlay.height() != baseBgr.height()) {
@@ -402,6 +418,13 @@ public class FusionOp extends AbstractOp {
     Mat alpha = new Mat();
     ch.getFirst()
         .convertTo(alpha, CvType.CV_32F, overlayOpacity / 255.0); // a in [0, overlayOpacity]
+
+    if (checkerTilesAcross > 0) {
+      Mat mask =
+          checkerMask(alpha.rows(), alpha.cols(), Math.max(1, alpha.cols() / checkerTilesAcross));
+      Core.multiply(alpha, mask, alpha);
+      mask.release();
+    }
 
     Mat alpha3 = new Mat();
     Core.merge(List.of(alpha, alpha, alpha), alpha3);
@@ -433,6 +456,23 @@ public class FusionOp extends AbstractOp {
     releaseAll(alpha, alpha3, overlayBgr, overlayF, baseF, invAlpha, baseTerm, overlayTerm, sum);
     ch.forEach(Mat::release);
     return result;
+  }
+
+  /** {@code true} when the pixel belongs to a tile that shows the overlay. */
+  static boolean isOverlayTile(int x, int y, int tile) {
+    return ((x / tile) + (y / tile)) % 2 == 0;
+  }
+
+  private static Mat checkerMask(int rows, int cols, int tile) {
+    Mat mask = new Mat(rows, cols, CvType.CV_32F);
+    float[] row = new float[cols];
+    for (int y = 0; y < rows; y++) {
+      for (int x = 0; x < cols; x++) {
+        row[x] = isOverlayTile(x, y, tile) ? 1f : 0f;
+      }
+      mask.put(y, 0, row);
+    }
+    return mask;
   }
 
   /** Ensures an 8-bit, 3-channel BGR matrix for compositing. */

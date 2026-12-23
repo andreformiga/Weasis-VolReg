@@ -166,6 +166,37 @@ public final class FusionController {
         return;
       }
     }
+    showOverlay(views, overlaySeries, matrix, 0);
+  }
+
+  /**
+   * Shows the registered overlay on the fixed series, blended or as a checkerboard of the given
+   * tiles across the image width (0 for a blend). Does nothing when the pair has no registration.
+   */
+  public static void showRegisteredOverlay(
+      MediaSeries<DicomImageElement> baseSeries,
+      MediaSeries<DicomImageElement> overlaySeries,
+      int checkerboardTilesAcross) {
+    double[] matrix = getRegisteredTransform(baseSeries, overlaySeries);
+    if (matrix == null) {
+      return;
+    }
+    GuiExecutor.execute(
+        () ->
+            showOverlay(
+                containerViews().stream()
+                    .filter(view -> resolveSourceSeries(view) == baseSeries)
+                    .toList(),
+                overlaySeries,
+                matrix,
+                checkerboardTilesAcross));
+  }
+
+  private static void showOverlay(
+      List<ViewCanvas<DicomImageElement>> views,
+      MediaSeries<DicomImageElement> overlaySeries,
+      double[] matrix,
+      int checkerboardTilesAcross) {
     FusionWindow provisional = provisionalWindow(overlaySeries);
     for (ViewCanvas<DicomImageElement> view : views) {
       OpManager disOp = view.getDisplayOpManager();
@@ -173,6 +204,7 @@ public final class FusionController {
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_VOLUME, null);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_WINDOW, provisional);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_TRANSFORM, matrix.clone());
+      disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_CHECKERBOARD_TILE, checkerboardTilesAcross);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_ENABLED, Boolean.TRUE);
       clearCache(disOp);
       view.getImageLayer().updateDisplayOperations();
