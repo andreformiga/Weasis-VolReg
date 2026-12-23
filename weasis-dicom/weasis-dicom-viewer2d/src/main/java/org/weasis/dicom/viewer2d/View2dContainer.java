@@ -100,6 +100,7 @@ import org.weasis.dicom.explorer.main.DicomExplorer;
 import org.weasis.dicom.explorer.print.DicomPrintDialog;
 import org.weasis.dicom.viewer2d.dockable.DisplayTool;
 import org.weasis.dicom.viewer2d.dockable.ImageTool;
+import org.weasis.dicom.viewer2d.fusion.FusionController;
 import org.weasis.dicom.viewer2d.mip.MipMenu;
 
 public class View2dContainer extends DicomViewerPlugin implements PropertyChangeListener {
@@ -565,6 +566,10 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           removeViews(this, group, event);
           if (group instanceof Series<?> removedSeries && hasOverlay(removedSeries)) {
             SwingUtilities.invokeLater(this::refreshOverlays);
+          }
+          if (group instanceof Series<?> removedSeries) {
+            FusionController.clearRegisteredTransforms(
+                TagD.getTagValue(removedSeries, Tag.SeriesInstanceUID, String.class));
           }
         }
       } else if (ObservableEvent.BasicAction.REPLACE.equals(action)) {
