@@ -54,6 +54,8 @@ public class RegistrationTool extends PluginTool {
   /** Disagreement between the two starts above which the result is considered unreliable. */
   private static final double UNRELIABLE_MM = 3.0;
 
+  private static final int CHECKERBOARD_TILES = 8;
+
   private static final double[] IDENTITY_LPS = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
   private final VolumeRegistrationService registrationService;
@@ -73,6 +75,8 @@ public class RegistrationTool extends PluginTool {
   private final JButton runBtn = new JButton(Messages.getString("run"));
   private final JButton cancelBtn = new JButton(Messages.getString("cancel"));
   private final JButton resetBtn = new JButton(Messages.getString("reset"));
+  private final JButton overlayBtn = new JButton(Messages.getString("overlay"));
+  private final JButton checkerboardBtn = new JButton(Messages.getString("checkerboard"));
 
   private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
@@ -138,6 +142,8 @@ public class RegistrationTool extends PluginTool {
     add(runBtn, "split 3, span 2, growx");
     add(cancelBtn, "growx");
     add(resetBtn, "growx");
+    add(overlayBtn, "split 2, span 2, growx");
+    add(checkerboardBtn, "growx");
 
     refreshSeriesBtn.addActionListener(e -> reloadAvailableSeries());
     runBtn.addActionListener(e -> startRegistrationWorker());
@@ -149,6 +155,19 @@ public class RegistrationTool extends PluginTool {
             reloadAvailableSeries();
           }
         });
+    overlayBtn.addActionListener(e -> showOverlay(0));
+    checkerboardBtn.addActionListener(e -> showOverlay(CHECKERBOARD_TILES));
+  }
+
+  private void showOverlay(int checkerboardTilesAcross) {
+    DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
+    DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
+    if (!FusionCompatibility.isRegistrationCandidate(fixed, moving)
+        || !FusionController.hasRegisteredTransform(fixed, moving)) {
+      statusLabel.setText(Messages.getString("status.register.first"));
+      return;
+    }
+    FusionController.showRegisteredOverlay(fixed, moving, checkerboardTilesAcross);
   }
 
   /** Aligns the pair on the shared patient coordinates, undoing any computed registration. */
