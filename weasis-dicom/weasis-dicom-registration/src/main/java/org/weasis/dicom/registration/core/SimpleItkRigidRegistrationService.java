@@ -22,6 +22,7 @@ import org.itk.simple.InterpolatorEnum;
 import org.itk.simple.SimpleITK;
 import org.itk.simple.Transform;
 import org.itk.simple.VectorDouble;
+import org.itk.simple.VectorInt64;
 import org.itk.simple.VectorUInt32;
 import org.itk.simple.VersorRigid3DTransform;
 import org.osgi.service.component.annotations.Component;
@@ -91,7 +92,8 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           TagD.getTagValue(fixedSeries, Tag.SeriesInstanceUID, String.class),
           TagD.getTagValue(movingSeries, Tag.SeriesInstanceUID, String.class),
           TagD.getTagValue(fixedFirst, Tag.FrameOfReferenceUID, String.class),
-          TagD.getTagValue(movingFirst, Tag.FrameOfReferenceUID, String.class));
+          TagD.getTagValue(movingFirst, Tag.FrameOfReferenceUID, String.class),
+          outcome.startDisagreementMm());
     } finally {
       if (movingImage != null) {
         movingImage.delete();
@@ -104,13 +106,113 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
 
   /** Raw outcome of the image registration: matrix Fixed to Moving in LPS mm, row-major. */
   record Outcome(
-      double[] fixedToMoving4x4, double metricValue, int iterations, String stopCondition) {}
+      double[] fixedToMoving4x4,
+      double metricValue,
+      int iterations,
+      String stopCondition,
+      double startDisagreementMm) {}
 
   /** Registers two SimpleITK images; the caller owns and releases them. */
   static Outcome registerImages(
       Image fixedImage,
       Image movingImage,
       RegistrationParameters params,
+      DoubleConsumer progressListener,
+      BooleanSupplier cancelRequested) {
+    if (!params.verifyWithSecondStart()) {
+      return registerFrom(
+          fixedImage,
+          movingImage,
+          params,
+          params.alignGeometryCenters(),
+          1,
+          progressListener,
+          cancelRequested);
+    }
+    Outcome first =
+        registerFrom(
+            fixedImage,
+            movingImage,
+            params,
+            params.alignGeometryCenters(),
+            1,
+            progress -> reportProgress(progressListener, progress / 2),
+            cancelRequested);
+    Outcome second =
+        registerFrom(
+            fixedImage,
+            movingImage,
+            params,
+            !params.alignGeometryCenters(),
+            2,
+            progress -> reportProgress(progressListener, 0.5 + progress / 2),
+            cancelRequested);
+    double disagreement =
+        maxDisplacementMm(
+            probePoints(fixedImage), first.fixedToMoving4x4(), second.fixedToMoving4x4());
+    LOGGER.info(
+        "Two independent starts differ by up to {} mm", String.format("%.2f", disagreement));
+    return new Outcome(
+        first.fixedToMoving4x4(),
+        first.metricValue(),
+        first.iterations(),
+        first.stopCondition(),
+        disagreement);
+  }
+
+  private static void reportProgress(DoubleConsumer listener, double progress) {
+    if (listener != null) {
+      listener.accept(Math.min(0.99, progress));
+    }
+  }
+
+  /** The eight points at 20 % and 80 % of the fixed volume in each direction, in LPS mm. */
+  private static double[][] probePoints(Image image) {
+    VectorUInt32 size = image.getSize();
+    double[][] points = new double[8][];
+    for (int i = 0; i < 8; i++) {
+      VectorInt64 index = new VectorInt64();
+      for (int axis = 0; axis < 3; axis++) {
+        boolean high = (i >> axis & 1) == 1;
+        index.add(Math.round(size.get(axis) * (high ? 0.8 : 0.2)));
+      }
+      VectorDouble p = image.transformIndexToPhysicalPoint(index);
+      points[i] = new double[] {p.get(0), p.get(1), p.get(2)};
+    }
+    return points;
+  }
+
+  /** Largest distance between the images of the points under two row-major 4x4 matrices. */
+  static double maxDisplacementMm(double[][] points, double[] a, double[] b) {
+    double max = 0;
+    for (double[] p : points) {
+      double[] pa = apply(a, p);
+      double[] pb = apply(b, p);
+      max =
+          Math.max(
+              max,
+              Math.sqrt(
+                  Math.pow(pa[0] - pb[0], 2)
+                      + Math.pow(pa[1] - pb[1], 2)
+                      + Math.pow(pa[2] - pb[2], 2)));
+    }
+    return max;
+  }
+
+  private static double[] apply(double[] m, double[] p) {
+    return new double[] {
+      m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
+      m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
+      m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]
+    };
+  }
+
+  private static Outcome registerFrom(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      boolean geometryInit,
+      long samplingSeed,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
     ImageRegistrationMethod registration = null;
@@ -120,7 +222,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
     try {
       // 1. Center of rotation and initial translation in LPS coordinates
       CenteredTransformInitializerFilter.OperationModeType initMode =
-          params.alignGeometryCenters()
+          geometryInit
               ? CenteredTransformInitializerFilter.OperationModeType.GEOMETRY
               : CenteredTransformInitializerFilter.OperationModeType.MOMENTS;
 
@@ -134,7 +236,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       registration.setMetricAsMattesMutualInformation(params.histogramBins());
       registration.setMetricSamplingStrategy(
           ImageRegistrationMethod.MetricSamplingStrategyType.RANDOM);
-      registration.setMetricSamplingPercentage(params.samplingPercentage());
+      registration.setMetricSamplingPercentage(params.samplingPercentage(), samplingSeed);
       registration.setInterpolator(InterpolatorEnum.sitkLinear);
 
       // 3. RegularStepGradientDescent optimizer with automatic physical scaling (radians vs
@@ -203,7 +305,8 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           String.format("%.5f", metricValue),
           totalIterations,
           stopDesc);
-      return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc);
+      LOGGER.info("Fixed to Moving LPS matrix: {}", java.util.Arrays.toString(fixedToMoving4x4));
+      return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc, Double.NaN);
     } finally {
       // Release the native C++ memory deterministically, before the garbage collector
       if (registration != null) {

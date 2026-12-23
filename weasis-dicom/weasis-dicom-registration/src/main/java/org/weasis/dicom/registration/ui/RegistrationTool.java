@@ -11,6 +11,7 @@ package org.weasis.dicom.registration.ui;
 
 import bibliothek.gui.dock.common.CLocation;
 import java.awt.Component;
+import java.awt.event.HierarchyEvent;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
@@ -50,6 +51,9 @@ public class RegistrationTool extends PluginTool {
   private static final Logger LOGGER = LoggerFactory.getLogger(RegistrationTool.class);
   public static final String BUTTON_NAME = Messages.getString("tool.title");
 
+  /** Disagreement between the two starts above which the result is considered unreliable. */
+  private static final double UNRELIABLE_MM = 3.0;
+
   private static final int CHECKERBOARD_TILES = 8;
 
   private static final double[] IDENTITY_LPS = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -63,6 +67,7 @@ public class RegistrationTool extends PluginTool {
   private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(200, 20, 1000, 25));
   private final JCheckBox geometryInitCheck =
       new JCheckBox(Messages.getString("init.center"), true);
+  private final JCheckBox verifyCheck = new JCheckBox(Messages.getString("verify"), true);
 
   private final JProgressBar progressBar = new JProgressBar(0, 100);
   private final JLabel statusLabel = new JLabel(Messages.getString("status.select"));
@@ -127,6 +132,7 @@ public class RegistrationTool extends PluginTool {
     add(maxIterSpinner);
 
     add(geometryInitCheck, "span 2, left");
+    add(verifyCheck, "span 2, left");
 
     progressBar.setStringPainted(true);
     add(progressBar, "span 2, growx, gaptop 6");
@@ -143,6 +149,12 @@ public class RegistrationTool extends PluginTool {
     runBtn.addActionListener(e -> startRegistrationWorker());
     cancelBtn.addActionListener(e -> cancelFlag.set(true));
     resetBtn.addActionListener(e -> resetRegistration());
+    addHierarchyListener(
+        e -> {
+          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+            reloadAvailableSeries();
+          }
+        });
     overlayBtn.addActionListener(e -> showOverlay(0));
     checkerboardBtn.addActionListener(e -> showOverlay(CHECKERBOARD_TILES));
   }
@@ -213,7 +225,8 @@ public class RegistrationTool extends PluginTool {
             0.5,
             new long[] {4L, 2L, 1L},
             new double[] {2.0, 1.0, 0.0},
-            geometryInitCheck.isSelected());
+            geometryInitCheck.isSelected(),
+            verifyCheck.isSelected());
 
     cancelFlag.set(false);
     runBtn.setEnabled(false);
@@ -249,6 +262,10 @@ public class RegistrationTool extends PluginTool {
                 statusLabel.setText(Messages.getString("status.canceled"));
                 return;
               }
+              if (result.startDisagreementMm() > UNRELIABLE_MM && !confirmUnreliable(result)) {
+                statusLabel.setText(Messages.getString("status.discarded"));
+                return;
+              }
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
               progressBar.setValue(100);
               statusLabel.setText(
@@ -264,6 +281,16 @@ public class RegistrationTool extends PluginTool {
           }
         };
     worker.execute();
+  }
+
+  private boolean confirmUnreliable(RegistrationResult result) {
+    return JOptionPane.showConfirmDialog(
+            this,
+            String.format(Messages.getString("unreliable"), result.startDisagreementMm()),
+            Messages.getString("tool.title"),
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.WARNING_MESSAGE)
+        == JOptionPane.OK_OPTION;
   }
 
   private boolean confirmOtherPatient() {
