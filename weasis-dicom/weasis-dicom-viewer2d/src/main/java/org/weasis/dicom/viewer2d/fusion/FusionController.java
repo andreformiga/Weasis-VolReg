@@ -86,8 +86,7 @@ public final class FusionController {
     String baseUid = TagD.getTagValue(baseSeries, Tag.SeriesInstanceUID, String.class);
     String overlayUid = TagD.getTagValue(overlaySeries, Tag.SeriesInstanceUID, String.class);
     if (baseUid != null && overlayUid != null) {
-      registeredTransforms.put(
-          new SeriesPairKey(baseUid, overlayUid), fixedToMovingLps4x4.clone());
+      registeredTransforms.put(new SeriesPairKey(baseUid, overlayUid), fixedToMovingLps4x4.clone());
     }
 
     FusionWindow provisional = provisionalWindow(overlaySeries);
@@ -175,7 +174,8 @@ public final class FusionController {
             ? v
             : null;
     double[] lpsTransform =
-        disOp.getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_TRANSFORM, double[].class)
+        disOp
+            .getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_TRANSFORM, double[].class)
             .orElse(null);
     @SuppressWarnings("unchecked")
     MediaSeries<DicomImageElement> overlaySeries = (MediaSeries<DicomImageElement>) series;
@@ -247,10 +247,10 @@ public final class FusionController {
       return null;
     }
     return targetViews()
-        .getFirst()
-        .getDisplayOpManager()
-        .getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_LUT)
-        .orElse(null)
+                .getFirst()
+                .getDisplayOpManager()
+                .getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_LUT)
+                .orElse(null)
             instanceof ByteLut lut
         ? lut.source()
         : null;
