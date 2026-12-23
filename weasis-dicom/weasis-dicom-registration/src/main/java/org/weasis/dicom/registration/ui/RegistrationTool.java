@@ -50,6 +50,8 @@ public class RegistrationTool extends PluginTool {
   private static final Logger LOGGER = LoggerFactory.getLogger(RegistrationTool.class);
   public static final String BUTTON_NAME = Messages.getString("tool.title");
 
+  private static final double[] IDENTITY_LPS = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
   private final VolumeRegistrationService registrationService;
 
   private final JComboBox<DicomSeries> fixedCombo = new JComboBox<>();
@@ -65,6 +67,7 @@ public class RegistrationTool extends PluginTool {
   private final JButton refreshSeriesBtn = new JButton(Messages.getString("refresh.series"));
   private final JButton runBtn = new JButton(Messages.getString("run"));
   private final JButton cancelBtn = new JButton(Messages.getString("cancel"));
+  private final JButton resetBtn = new JButton(Messages.getString("reset"));
 
   private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
@@ -126,12 +129,26 @@ public class RegistrationTool extends PluginTool {
     add(statusLabel, "span 2, growx");
 
     cancelBtn.setEnabled(false);
-    add(runBtn, "split 2, span 2, growx");
+    add(runBtn, "split 3, span 2, growx");
     add(cancelBtn, "growx");
+    add(resetBtn, "growx");
 
     refreshSeriesBtn.addActionListener(e -> reloadAvailableSeries());
     runBtn.addActionListener(e -> startRegistrationWorker());
     cancelBtn.addActionListener(e -> cancelFlag.set(true));
+    resetBtn.addActionListener(e -> resetRegistration());
+  }
+
+  /** Aligns the pair on the shared patient coordinates, undoing any computed registration. */
+  private void resetRegistration() {
+    DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
+    DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
+    if (!FusionCompatibility.isRegistrationCandidate(fixed, moving)) {
+      return;
+    }
+    FusionController.applyRegisteredFusion(fixed, moving, IDENTITY_LPS);
+    progressBar.setValue(0);
+    statusLabel.setText(Messages.getString("status.reset"));
   }
 
   public void reloadAvailableSeries() {
@@ -161,6 +178,9 @@ public class RegistrationTool extends PluginTool {
           Messages.getString("invalid.pair"),
           Messages.getString("tool.title"),
           JOptionPane.WARNING_MESSAGE);
+      return;
+    }
+    if (!FusionCompatibility.isSamePatient(fixed, moving) && !confirmOtherPatient()) {
       return;
     }
 
@@ -225,6 +245,16 @@ public class RegistrationTool extends PluginTool {
           }
         };
     worker.execute();
+  }
+
+  private boolean confirmOtherPatient() {
+    return JOptionPane.showConfirmDialog(
+            this,
+            Messages.getString("other.patient"),
+            Messages.getString("tool.title"),
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.WARNING_MESSAGE)
+        == JOptionPane.OK_OPTION;
   }
 
   @Override

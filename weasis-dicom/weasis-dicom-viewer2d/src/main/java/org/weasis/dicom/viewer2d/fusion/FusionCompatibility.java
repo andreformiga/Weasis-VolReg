@@ -33,7 +33,9 @@ public final class FusionCompatibility {
   /** Returns {@code true} if {@code candidate} can be fused onto {@code base}. */
   public static boolean isCompatible(
       MediaSeries<DicomImageElement> base, MediaSeries<DicomImageElement> candidate) {
-    if (!isRegistrationCandidate(base, candidate)) {
+    if (!isRegistrationCandidate(base, candidate)
+        || !(samePatient(base, candidate)
+            || FusionController.hasRegisteredTransform(base, candidate))) {
       return false;
     }
     String frame = TagD.getTagValue(base, Tag.FrameOfReferenceUID, String.class);
@@ -45,7 +47,11 @@ public final class FusionCompatibility {
             && overlaps(boundingBoxLps(base), boundingBoxLps(candidate)));
   }
 
-  /** Returns whether the volumes can be offered for registration. */
+  /**
+   * Returns whether the volumes can be offered for registration. Series of different patients are
+   * accepted on purpose, so that old exams and other modalities are never blocked here; the caller
+   * checks {@link #isSamePatient} and asks for a confirmation.
+   */
   public static boolean isRegistrationCandidate(
       MediaSeries<DicomImageElement> base, MediaSeries<DicomImageElement> candidate) {
     if (base == null || candidate == null || base == candidate) {
@@ -57,7 +63,6 @@ public final class FusionCompatibility {
         && candidateMod != null
         && VOLUMETRIC_MODALITIES.contains(baseMod)
         && VOLUMETRIC_MODALITIES.contains(candidateMod)
-        && samePatient(base, candidate)
         && boundingBoxLps(base) != null
         && boundingBoxLps(candidate) != null;
   }
@@ -74,6 +79,11 @@ public final class FusionCompatibility {
                 candidate.getMedia(MEDIA_POSITION.FIRST, null, null),
                 Tag.StudyInstanceUID,
                 String.class));
+  }
+
+  public static boolean isSamePatient(
+      MediaSeries<DicomImageElement> base, MediaSeries<DicomImageElement> candidate) {
+    return samePatient(base, candidate);
   }
 
   private static boolean samePatient(
