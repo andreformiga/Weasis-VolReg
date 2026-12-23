@@ -70,17 +70,54 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
 
     Image fixedImage = null;
     Image movingImage = null;
-    ImageRegistrationMethod registration = null;
-    Transform rawCenteredTx = null;
-    VersorRigid3DTransform rigidTx = null;
-    Command iterationObserver = null;
-
     try {
       fixedImage = DicomVolumeBuilder.buildFloat32Volume(fixedSeries);
       checkCancellation(cancelRequested);
       movingImage = DicomVolumeBuilder.buildFloat32Volume(movingSeries);
       checkCancellation(cancelRequested);
 
+      Outcome outcome =
+          registerImages(fixedImage, movingImage, params, progressListener, cancelRequested);
+
+      DicomImageElement fixedFirst = fixedSeries.getMedia(MEDIA_POSITION.FIRST, null, null);
+      DicomImageElement movingFirst = movingSeries.getMedia(MEDIA_POSITION.FIRST, null, null);
+
+      return new RegistrationResult(
+          outcome.fixedToMoving4x4(),
+          invertRigidMatrix4x4(outcome.fixedToMoving4x4()),
+          outcome.metricValue(),
+          outcome.iterations(),
+          outcome.stopCondition(),
+          TagD.getTagValue(fixedSeries, Tag.SeriesInstanceUID, String.class),
+          TagD.getTagValue(movingSeries, Tag.SeriesInstanceUID, String.class),
+          TagD.getTagValue(fixedFirst, Tag.FrameOfReferenceUID, String.class),
+          TagD.getTagValue(movingFirst, Tag.FrameOfReferenceUID, String.class));
+    } finally {
+      if (movingImage != null) {
+        movingImage.delete();
+      }
+      if (fixedImage != null) {
+        fixedImage.delete();
+      }
+    }
+  }
+
+  /** Raw outcome of the image registration: matrix Fixed to Moving in LPS mm, row-major. */
+  record Outcome(
+      double[] fixedToMoving4x4, double metricValue, int iterations, String stopCondition) {}
+
+  /** Registers two SimpleITK images; the caller owns and releases them. */
+  static Outcome registerImages(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      DoubleConsumer progressListener,
+      BooleanSupplier cancelRequested) {
+    ImageRegistrationMethod registration = null;
+    Transform rawCenteredTx = null;
+    VersorRigid3DTransform rigidTx = null;
+    Command iterationObserver = null;
+    try {
       // 1. Center of rotation and initial translation in LPS coordinates
       CenteredTransformInitializerFilter.OperationModeType initMode =
           params.alignGeometryCenters()
@@ -116,8 +153,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       registration.setSmoothingSigmasPerLevel(new VectorDouble(params.smoothingSigmasMm()));
       registration.smoothingSigmasAreSpecifiedInPhysicalUnitsOn();
 
-      // Modifies rigidTx in place to read back the 3x3 matrix, the center and the translation
-      // diretamente
+      // Modifies rigidTx in place to read back the 3x3 matrix, the center and the translation.
       registration.setInitialTransform(rigidTx, true);
 
       // 5. Iteration observer for progress reporting and cooperative cancellation
@@ -153,7 +189,6 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       checkCancellation(cancelRequested);
 
       double[] fixedToMoving4x4 = toHomogeneousMatrix4x4(rigidTx);
-      double[] movingToFixed4x4 = invertRigidMatrix4x4(fixedToMoving4x4);
 
       if (progressListener != null) {
         progressListener.accept(1.0);
@@ -168,21 +203,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           String.format("%.5f", metricValue),
           totalIterations,
           stopDesc);
-
-      DicomImageElement fixedFirst = fixedSeries.getMedia(MEDIA_POSITION.FIRST, null, null);
-      DicomImageElement movingFirst = movingSeries.getMedia(MEDIA_POSITION.FIRST, null, null);
-
-      return new RegistrationResult(
-          fixedToMoving4x4,
-          movingToFixed4x4,
-          metricValue,
-          totalIterations,
-          stopDesc,
-          TagD.getTagValue(fixedSeries, Tag.SeriesInstanceUID, String.class),
-          TagD.getTagValue(movingSeries, Tag.SeriesInstanceUID, String.class),
-          TagD.getTagValue(fixedFirst, Tag.FrameOfReferenceUID, String.class),
-          TagD.getTagValue(movingFirst, Tag.FrameOfReferenceUID, String.class));
-
+      return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc);
     } finally {
       // Release the native C++ memory deterministically, before the garbage collector
       if (registration != null) {
@@ -196,12 +217,6 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       }
       if (rawCenteredTx != null) {
         rawCenteredTx.delete();
-      }
-      if (movingImage != null) {
-        movingImage.delete();
-      }
-      if (fixedImage != null) {
-        fixedImage.delete();
       }
     }
   }
