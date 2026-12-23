@@ -21,6 +21,7 @@ import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.image.OpManager;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.MediaSeriesGroup;
+import org.weasis.core.api.media.data.MediaSeriesGroupNode;
 import org.weasis.core.api.media.data.TagW;
 import org.weasis.core.ui.editor.image.ImageViewerPlugin;
 import org.weasis.core.ui.editor.image.ViewCanvas;
@@ -559,20 +560,21 @@ public final class FusionController {
    */
   public static List<MediaSeries<DicomImageElement>> compatibleSeries(
       ViewCanvas<DicomImageElement> view) {
-    return candidates(view, FusionCompatibility::isCompatible);
+    return candidates(view, FusionCompatibility::isCompatible, false);
   }
 
-  /** Lists volumes of the current patient that can be registered to the displayed source. */
+  /** Lists the volumes of every loaded patient that can be registered to the displayed source. */
   public static List<MediaSeries<DicomImageElement>> registrationCandidates(
       ViewCanvas<DicomImageElement> view) {
-    return candidates(view, FusionCompatibility::isRegistrationCandidate);
+    return candidates(view, FusionCompatibility::isRegistrationCandidate, true);
   }
 
   @SuppressWarnings("unchecked")
   private static List<MediaSeries<DicomImageElement>> candidates(
       ViewCanvas<DicomImageElement> view,
       java.util.function.BiPredicate<MediaSeries<DicomImageElement>, MediaSeries<DicomImageElement>>
-          acceptance) {
+          acceptance,
+      boolean allPatients) {
     List<MediaSeries<DicomImageElement>> result = new ArrayList<>();
     if (view == null || view.getSeries() == null) {
       return result;
@@ -586,9 +588,15 @@ public final class FusionController {
     if (study == null) {
       return result;
     }
-    MediaSeriesGroup patient = model.getParent(study, DicomModel.patient);
-    Iterable<MediaSeriesGroup> studies =
-        patient != null ? model.getChildren(patient) : List.of(study);
+    List<MediaSeriesGroup> studies = new ArrayList<>();
+    if (allPatients) {
+      for (MediaSeriesGroup patient : model.getChildren(MediaSeriesGroupNode.rootNode)) {
+        studies.addAll(model.getChildren(patient));
+      }
+    } else {
+      MediaSeriesGroup patient = model.getParent(study, DicomModel.patient);
+      studies.addAll(patient != null ? model.getChildren(patient) : List.of(study));
+    }
     for (MediaSeriesGroup st : studies) {
       for (MediaSeriesGroup seriesGroup : model.getChildren(st)) {
         if (seriesGroup instanceof MediaSeries<?> ms
