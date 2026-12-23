@@ -134,9 +134,19 @@ jobs:
           path: native-dist
 
       - name: Unzip the native package version
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           unzip -o "native-dist/weasis-native.zip" -d "native-dist/weasis-native"
+
+      # The Windows runner has no unzip command in Git Bash: use the JDK jar tool.
+      - name: Unzip the native package version (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p native-dist/weasis-native
+          cd native-dist/weasis-native
+          jar xf ../weasis-native.zip
 
       - name: Remove binaries not related to the current architecture
         shell: bash
