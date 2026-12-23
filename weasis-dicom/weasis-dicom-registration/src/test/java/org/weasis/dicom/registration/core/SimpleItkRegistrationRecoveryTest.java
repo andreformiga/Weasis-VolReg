@@ -10,6 +10,7 @@
 package org.weasis.dicom.registration.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import org.itk.simple.Euler3DTransform;
@@ -59,10 +60,11 @@ class SimpleItkRegistrationRecoveryTest {
 
     RegistrationParameters params =
         new RegistrationParameters(
-            32, 1.0, 2.0, 1.0e-4, 200, 0.5, new long[] {2, 1}, new double[] {1.0, 0.0}, true);
+            32, 1.0, 2.0, 1.0e-4, 200, 0.5, new long[] {2, 1}, new double[] {1.0, 0.0}, true, true);
     SimpleItkRigidRegistrationService.Outcome outcome =
         SimpleItkRigidRegistrationService.registerImages(fixed, moving, params, null, null);
 
+    assertTrue(outcome.startDisagreementMm() < 1.0, "the two starts agree");
     double[] m = outcome.fixedToMoving4x4();
     double[][] points = {{20, 30, 40}, {50, 25, 35}, {35, 55, 45}, {40, 40, 40}};
     for (double[] p : points) {
