@@ -271,7 +271,7 @@ public final class FusionController {
   public static void applyWindowTop(double displayMax) {
     FusionWindow window = currentWindow();
     if (window != null && Double.isFinite(displayMax) && displayMax > window.displayMin()) {
-      setParam(FusionOp.OP_NAME, window.withDisplayMax(displayMax));
+      setParam(FusionOp.P_FUSION_WINDOW, window.withDisplayMax(displayMax));
     }
   }
 
