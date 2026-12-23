@@ -57,6 +57,7 @@ import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.gui.util.GuiUtils.IconColor;
 import org.weasis.core.api.gui.util.KeyBinding;
 import org.weasis.core.api.gui.util.MouseActionAdapter;
+import org.weasis.core.api.gui.util.SliderChangeListener;
 import org.weasis.core.api.gui.util.WinUtil;
 import org.weasis.core.api.image.OpManager;
 import org.weasis.core.api.image.WindowOp;
@@ -153,6 +154,7 @@ public interface ViewCanvas<E extends ImageElement>
       if (win != null) {
         win.setButtonMaskEx(win.getButtonMaskEx() | buttonMask);
         win.setMoveOnX(true);
+        setLockCursor(win);
         c.addMouseListener(win);
         c.addMouseMotionListener(win);
       }
@@ -165,8 +167,19 @@ public interface ViewCanvas<E extends ImageElement>
       adapter.setInverse(
           getEventManager().getOptions().getBooleanProperty(WindowOp.P_INVERSE_LEVEL, true));
     }
+    if (actionName.equals(ActionW.WINLEVEL.cmd())
+        || actionName.equals(ActionW.WINDOW.cmd())
+        || actionName.equals(ActionW.LEVEL.cmd())) {
+      setLockCursor(adapter);
+    }
     c.addMouseListener(adapter);
     c.addMouseMotionListener(adapter);
+  }
+
+  private static void setLockCursor(MouseActionAdapter adapter) {
+    if (adapter instanceof SliderChangeListener slider) {
+      slider.setLockCursor(true);
+    }
   }
 
   default void disableMouseAndKeyListener(Component c) {
