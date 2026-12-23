@@ -178,4 +178,26 @@ class FusionVolumeResamplerVolumeTest {
       assertEquals(0, out[i] & 0xFF);
     }
   }
+
+  @Test
+  void registeredValuesInterpolateInsideAndFallBackToTheMinimumOutside() throws IOException {
+    VolumeFloat volume = volume(false);
+    double[] shift = {1, 0, 0, 1, 0, 1, 0, 2, 0, 0, 1, 3, 0, 0, 0, 1};
+    float[] inside =
+        values(
+            FusionVolumeResampler.resampleRegisteredValues(volume, plane(), WIDTH, HEIGHT, shift));
+    for (int r = 0; r < HEIGHT; r++) {
+      for (int c = 0; c < WIDTH; c++) {
+        assertEquals(code(3 + c, 5 + r, 8), inside[r * WIDTH + c]);
+      }
+    }
+    double[] farAway = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 40, 0, 0, 0, 1};
+    float[] outside =
+        values(
+            FusionVolumeResampler.resampleRegisteredValues(
+                volume, plane(), WIDTH, HEIGHT, farAway));
+    for (float v : outside) {
+      assertEquals((float) volume.getMinimumAsDouble(), v);
+    }
+  }
 }
