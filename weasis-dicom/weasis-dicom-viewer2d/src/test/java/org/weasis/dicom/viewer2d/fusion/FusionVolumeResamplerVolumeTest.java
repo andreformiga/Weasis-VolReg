@@ -12,6 +12,7 @@ package org.weasis.dicom.viewer2d.fusion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
@@ -41,7 +42,14 @@ class FusionVolumeResamplerVolumeTest {
 
   @BeforeAll
   static void loadNativeLibrary() {
-    NativeLibrary.loadLibraryFromLibraryName();
+    boolean loaded;
+    try {
+      NativeLibrary.loadLibraryFromLibraryName();
+      loaded = true;
+    } catch (UnsatisfiedLinkError e) {
+      loaded = false;
+    }
+    assumeTrue(loaded, "OpenCV native library unavailable, skipping");
   }
 
   private static float code(int x, int y, int z) {
