@@ -203,6 +203,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           String.format("%.5f", metricValue),
           totalIterations,
           stopDesc);
+      LOGGER.info("Fixed to Moving LPS matrix: {}", java.util.Arrays.toString(fixedToMoving4x4));
       return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc);
     } finally {
       // Release the native C++ memory deterministically, before the garbage collector
