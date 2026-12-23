@@ -46,13 +46,10 @@ import org.weasis.opencv.op.lut.colormap.ColorMap;
 public final class FusionController {
   private static final Logger LOGGER = LoggerFactory.getLogger(FusionController.class);
 
-  private record SeriesPairKey(String baseSeriesUid, String overlaySeriesUid) {}
-
   private static final Set<MediaSeries<DicomImageElement>> buildingVolumes =
       ConcurrentHashMap.newKeySet();
 
-  private static final ConcurrentHashMap<SeriesPairKey, double[]> registeredTransforms =
-      new ConcurrentHashMap<>();
+  private static final RegisteredTransforms registeredTransforms = new RegisteredTransforms();
 
   private FusionController() {}
 
@@ -71,8 +68,7 @@ public final class FusionController {
     if (baseUid == null || overlayUid == null) {
       return null;
     }
-    double[] m = registeredTransforms.get(new SeriesPairKey(baseUid, overlayUid));
-    return m != null ? m.clone() : null;
+    return registeredTransforms.get(baseUid, overlayUid);
   }
 
   /**
@@ -98,8 +94,15 @@ public final class FusionController {
         || baseUid.equals(overlayUid)) {
       throw new IllegalArgumentException("Registration requires two distinct series UIDs");
     }
-    registeredTransforms.put(new SeriesPairKey(baseUid, overlayUid), matrix);
+    registeredTransforms.put(baseUid, overlayUid, matrix);
     GuiExecutor.execute(() -> activateRegisteredFusion(baseSeries, overlaySeries, matrix));
+  }
+
+  /** Forgets the registrations of a series, for instance once it is removed from the model. */
+  public static void clearRegisteredTransforms(String seriesUid) {
+    if (seriesUid != null) {
+      registeredTransforms.removeSeries(seriesUid);
+    }
   }
 
   static void validateTransform(double[] matrix) {
