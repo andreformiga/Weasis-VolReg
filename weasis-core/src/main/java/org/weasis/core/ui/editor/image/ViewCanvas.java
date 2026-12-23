@@ -169,7 +169,8 @@ public interface ViewCanvas<E extends ImageElement>
     }
     if (actionName.equals(ActionW.WINLEVEL.cmd())
         || actionName.equals(ActionW.WINDOW.cmd())
-        || actionName.equals(ActionW.LEVEL.cmd())) {
+        || actionName.equals(ActionW.LEVEL.cmd())
+        || actionName.equals(ActionW.SCROLL_SERIES.cmd())) {
       setLockCursor(adapter);
     }
     c.addMouseListener(adapter);
