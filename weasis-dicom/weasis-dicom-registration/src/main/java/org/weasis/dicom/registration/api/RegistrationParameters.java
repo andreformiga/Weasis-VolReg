@@ -32,6 +32,8 @@ import java.util.Objects;
  *     recovers larger rotations more reliably when both volumes have the same contrast (CT with CT)
  * @param headMask if true, only the largest connected body of the fixed volume above -300 is
  *     sampled, so that a table or head holder fixed to the scanner does not bias the result (CT)
+ * @param multiStart if true, tries several initial rotations at a coarse level and runs the
+ *     registration from the best ones, which recovers large tilts with mutual information
  */
 public record RegistrationParameters(
     int histogramBins,
@@ -45,7 +47,37 @@ public record RegistrationParameters(
     boolean alignGeometryCenters,
     boolean verifyWithSecondStart,
     boolean meanSquares,
-    boolean headMask) {
+    boolean headMask,
+    boolean multiStart) {
+
+  public RegistrationParameters(
+      int histogramBins,
+      double samplingPercentage,
+      double learningRate,
+      double minStep,
+      int maxIterations,
+      double relaxationFactor,
+      long[] shrinkFactors,
+      double[] smoothingSigmasMm,
+      boolean alignGeometryCenters,
+      boolean verifyWithSecondStart,
+      boolean meanSquares,
+      boolean headMask) {
+    this(
+        histogramBins,
+        samplingPercentage,
+        learningRate,
+        minStep,
+        maxIterations,
+        relaxationFactor,
+        shrinkFactors,
+        smoothingSigmasMm,
+        alignGeometryCenters,
+        verifyWithSecondStart,
+        meanSquares,
+        headMask,
+        false);
+  }
 
   public RegistrationParameters(
       int histogramBins,

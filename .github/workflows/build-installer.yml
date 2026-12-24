@@ -387,6 +387,25 @@ jobs:
           echo "Stapling failed after 3 attempts."
           exit 1
 
+      # Portable ZIP: the same app-image as the MSI, with user.home pointed to a folder next to the
+      # app, so preferences, bundle cache, logs and the singleton lock stay inside the unzipped
+      # folder and never mix with an installed Weasis or with another unzipped build.
+      - name: Build the portable ZIP (Windows only)
+        if: matrix.wsystem == 'windows'
+        shell: bash
+        run: |
+          PORTABLE="portable/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable"
+          mkdir -p "$PORTABLE"
+          cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
+          mkdir -p "$PORTABLE/portable-data"
+          # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
+          for cfg in "$PORTABLE"/app/*.cfg; do
+            sed -i 's|^\[JavaOptions\]\r\?$|&\njava-options=-Duser.home=$ROOTDIR\\portable-data|' "$cfg"
+            echo "--- $cfg"; cat "$cfg"
+          done
+          grep -q 'Duser.home' "$PORTABLE"/app/${{ env.NAME }}.cfg
+          pwsh -NoProfile -Command "Compress-Archive -Path 'portable/*' -DestinationPath 'final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip' -CompressionLevel Optimal"
+
       - name: Add checksum sha256 file
         shell: bash
         run: |

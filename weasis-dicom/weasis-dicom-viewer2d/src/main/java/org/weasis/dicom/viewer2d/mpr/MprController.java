@@ -670,7 +670,10 @@ public class MprController
     // Planes turn opposite to the content: the surface under the cursor follows the drag
     axesControl.tiltAroundViewAxes(view.getPlane(), dx * step, -dy * step);
 
+<<<<<<< HEAD
     view.getMprAxis().updateImage();
+=======
+>>>>>>> origin/feat/registered-3d-fusion
     Pair<MprAxis, MprAxis> pair = getCrossAxis(view.getMprAxis());
     if (pair != null) {
       pair.first().updateImage();

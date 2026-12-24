@@ -10,6 +10,7 @@
 package org.weasis.dicom.registration.ui;
 
 import bibliothek.gui.dock.common.CLocation;
+import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
 import java.awt.event.HierarchyEvent;
 import java.util.List;
@@ -25,6 +26,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JProgressBar;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import net.miginfocom.swing.MigLayout;
 import org.dcm4che3.data.Tag;
@@ -58,6 +60,8 @@ public class RegistrationTool extends PluginTool {
 
   private static final double[] IDENTITY_LPS = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
+  private static volatile RegistrationTool instance;
+
   private final VolumeRegistrationService registrationService;
 
   private final JComboBox<DicomSeries> fixedCombo = new JComboBox<>();
@@ -78,6 +82,9 @@ public class RegistrationTool extends PluginTool {
   private final JButton overlayBtn = new JButton(Messages.getString("overlay"));
   private final JButton checkerboardBtn = new JButton(Messages.getString("checkerboard"));
 
+  /** Keeps the pair chosen on the toolbar when the panel is shown, until Refresh series. */
+  private boolean pairFromToolbar;
+
   private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
   public RegistrationTool(VolumeRegistrationService registrationService) {
@@ -85,6 +92,29 @@ public class RegistrationTool extends PluginTool {
     this.registrationService = registrationService;
     setDockableWidth(350);
     initGui();
+    instance = this;
+  }
+
+  /** The panel of the running viewer, or null when none was created yet. */
+  static RegistrationTool getInstance() {
+    return instance;
+  }
+
+  void showStatus(String text) {
+    statusLabel.setText(text);
+  }
+
+  /** Registers the moving series onto the fixed one, showing the panel and its progress. */
+  void registerPair(DicomSeries fixed, DicomSeries moving) {
+    showDockable();
+    SwingUtilities.invokeLater(
+        () -> {
+          getDockable().setExtendedMode(ExtendedMode.NORMALIZED);
+          pairFromToolbar = true;
+          fixedCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {fixed}));
+          movingCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {moving}));
+          startRegistration(fixed, moving);
+        });
   }
 
   private void initGui() {
@@ -145,13 +175,19 @@ public class RegistrationTool extends PluginTool {
     add(overlayBtn, "split 2, span 2, growx, wmin 0, sg c");
     add(checkerboardBtn, "growx, wmin 0, sg c");
 
-    refreshSeriesBtn.addActionListener(e -> reloadAvailableSeries());
+    refreshSeriesBtn.addActionListener(
+        e -> {
+          pairFromToolbar = false;
+          reloadAvailableSeries();
+        });
     runBtn.addActionListener(e -> startRegistrationWorker());
     cancelBtn.addActionListener(e -> cancelFlag.set(true));
     resetBtn.addActionListener(e -> resetRegistration());
     addHierarchyListener(
         e -> {
-          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0
+              && isShowing()
+              && !pairFromToolbar) {
             reloadAvailableSeries();
           }
         });
@@ -215,8 +251,11 @@ public class RegistrationTool extends PluginTool {
   }
 
   private void startRegistrationWorker() {
-    DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
-    DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
+    startRegistration(
+        (DicomSeries) fixedCombo.getSelectedItem(), (DicomSeries) movingCombo.getSelectedItem());
+  }
+
+  private void startRegistration(DicomSeries fixed, DicomSeries moving) {
     if (!FusionCompatibility.isRegistrationCandidate(fixed, moving)) {
       JOptionPane.showMessageDialog(
           this,
@@ -242,7 +281,8 @@ public class RegistrationTool extends PluginTool {
             geometryInitCheck.isSelected(),
             verifyCheck.isSelected(),
             usesMeanSquares(modalityOf(fixed), modalityOf(moving)),
-            usesHeadMask(modalityOf(fixed)));
+            usesHeadMask(modalityOf(fixed)),
+            !usesMeanSquares(modalityOf(fixed), modalityOf(moving)));
 
     cancelFlag.set(false);
     runBtn.setEnabled(false);
