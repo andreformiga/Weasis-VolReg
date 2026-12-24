@@ -263,6 +263,16 @@ public class RegistrationTool extends PluginTool {
 
   public void reloadAvailableSeries() {
     var view = EventManager.getInstance().getSelectedViewPane();
+    var pair = FusionController.registeredPairOf(view);
+    if (pair.isPresent()
+        && pair.get().fixed() instanceof DicomSeries fixed
+        && pair.get().moving() instanceof DicomSeries moving) {
+      // The reconstruction pane stands for the pair it was built from.
+      fixedCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {fixed}));
+      movingCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {moving}));
+      refreshOverlayButtons();
+      return;
+    }
     var base = view == null ? null : FusionController.resolveSourceSeries(view);
     var overlays = new DefaultComboBoxModel<DicomSeries>();
     var bases = new DefaultComboBoxModel<DicomSeries>();

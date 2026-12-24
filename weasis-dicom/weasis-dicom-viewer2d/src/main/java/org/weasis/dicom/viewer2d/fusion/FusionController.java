@@ -12,6 +12,7 @@ package org.weasis.dicom.viewer2d.fusion;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.dcm4che3.data.Tag;
@@ -790,6 +791,17 @@ public final class FusionController {
     return series instanceof MediaSeries<?> ms
         ? TagD.getTagValue(ms, Tag.Modality, String.class)
         : null;
+  }
+
+  /** The fixed and moving series a registered reconstruction was built from. */
+  public record SeriesPair(
+      MediaSeries<DicomImageElement> fixed, MediaSeries<DicomImageElement> moving) {}
+
+  /** The pair behind the registered reconstruction shown in the view, if it shows one. */
+  public static Optional<SeriesPair> registeredPairOf(ViewCanvas<DicomImageElement> view) {
+    return view != null && view.getSeries() instanceof RegisteredResliceSeries reslice
+        ? Optional.of(new SeriesPair(reslice.fixed(), reslice.moving()))
+        : Optional.empty();
   }
 
   /** Original acquisition series backing the view (the MPR source series, or the view's own). */
