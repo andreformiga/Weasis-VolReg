@@ -116,6 +116,46 @@ class SimpleItkRegistrationRecoveryTest {
     }
   }
 
+  @Test
+  void mutual_information_recovers_a_large_pitch_from_several_starts() {
+    Image fixed = airAround(blobs());
+    Euler3DTransform known = new Euler3DTransform();
+    known.setRotation(Math.toRadians(-28), 0.0, Math.toRadians(6));
+    known.setTranslation(vector(3.0, -2.0, 1.5));
+    Image moving =
+        SimpleITK.resample(fixed, fixed, known.getInverse(), InterpolatorEnum.sitkLinear, -1000.0);
+    // Different contrast: the metric must be mutual information, not mean squares.
+    moving = SimpleITK.multiply(moving, -0.5);
+
+    RegistrationParameters params =
+        new RegistrationParameters(
+            32,
+            1.0,
+            2.0,
+            1.0e-4,
+            200,
+            0.5,
+            new long[] {4, 2, 1},
+            new double[] {2.0, 1.0, 0.0},
+            true,
+            false,
+            false,
+            false,
+            true);
+    double[] m =
+        SimpleItkRigidRegistrationService.registerImages(fixed, moving, params, null, null)
+            .fixedToMoving4x4();
+
+    double[][] points = {{20, 30, 40}, {50, 25, 35}, {35, 55, 45}, {40, 40, 40}};
+    for (double[] p : points) {
+      VectorDouble expected = known.transformPoint(vector(p[0], p[1], p[2]));
+      double[] actual = apply(m, p);
+      assertEquals(expected.get(0), actual[0], 2.0, "x");
+      assertEquals(expected.get(1), actual[1], 2.0, "y");
+      assertEquals(expected.get(2), actual[2], 2.0, "z");
+    }
+  }
+
   /** Puts the blobs in air (-1000), like a head in a CT, keeping their inner gradients. */
   private static Image airAround(Image image) {
     for (int z = 0; z < SIZE; z++) {

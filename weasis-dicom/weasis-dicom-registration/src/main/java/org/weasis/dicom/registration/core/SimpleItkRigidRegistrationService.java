@@ -9,12 +9,16 @@
  */
 package org.weasis.dicom.registration.core;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
 import org.dcm4che3.data.Tag;
 import org.itk.simple.CenteredTransformInitializerFilter;
 import org.itk.simple.Command;
+import org.itk.simple.Euler3DTransform;
 import org.itk.simple.EventEnum;
 import org.itk.simple.Image;
 import org.itk.simple.ImageRegistrationMethod;
@@ -120,22 +124,13 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
     if (!params.verifyWithSecondStart()) {
-      return registerFrom(
-          fixedImage,
-          movingImage,
-          params,
-          params.alignGeometryCenters(),
-          1,
-          progressListener,
-          cancelRequested);
+      return firstStart(fixedImage, movingImage, params, progressListener, cancelRequested);
     }
     Outcome first =
-        registerFrom(
+        firstStart(
             fixedImage,
             movingImage,
             params,
-            params.alignGeometryCenters(),
-            1,
             progress -> reportProgress(progressListener, progress / 2),
             cancelRequested);
     Outcome second =
@@ -145,6 +140,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
             params,
             !params.alignGeometryCenters(),
             2,
+            null,
             progress -> reportProgress(progressListener, 0.5 + progress / 2),
             cancelRequested);
     double disagreement =
@@ -158,6 +154,166 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
         first.iterations(),
         first.stopCondition(),
         disagreement);
+  }
+
+  private static Outcome firstStart(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      DoubleConsumer progressListener,
+      BooleanSupplier cancelRequested) {
+    if (!params.multiStart()) {
+      return registerFrom(
+          fixedImage,
+          movingImage,
+          params,
+          params.alignGeometryCenters(),
+          1,
+          null,
+          progressListener,
+          cancelRequested);
+    }
+    return bestOfRotations(fixedImage, movingImage, params, progressListener, cancelRequested);
+  }
+
+  /** Candidate initial rotations: pitch about X and yaw about Z, in degrees. */
+  private static final double[] PITCH_DEG = {-20, -10, 0, 10, 20};
+
+  private static final double[] YAW_DEG = {-10, 0, 10};
+  private static final int MULTI_START_RUNS = 3;
+
+  /**
+   * Scores initial rotations at a coarse level, registers from the best ones and keeps the result
+   * with the best metric.
+   */
+  private static Outcome bestOfRotations(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      DoubleConsumer progressListener,
+      BooleanSupplier cancelRequested) {
+    List<double[]> ranked = rankRotations(fixedImage, movingImage, params);
+    Outcome best = null;
+    for (int i = 0; i < ranked.size(); i++) {
+      double base = (double) i / ranked.size();
+      double[] rotation = ranked.get(i);
+      Outcome outcome =
+          registerFrom(
+              fixedImage,
+              movingImage,
+              params,
+              params.alignGeometryCenters(),
+              1,
+              rotation,
+              progress -> reportProgress(progressListener, base + progress / ranked.size()),
+              cancelRequested);
+      LOGGER.info(
+          "Start with pitch {} and yaw {} degrees ended with metric {}",
+          Math.round(Math.toDegrees(rotation[0])),
+          Math.round(Math.toDegrees(rotation[2])),
+          outcome.metricValue());
+      if (best == null || outcome.metricValue() < best.metricValue()) {
+        best = outcome;
+      }
+    }
+    return best;
+  }
+
+  private static List<double[]> rankRotations(
+      Image fixedImage, Image movingImage, RegistrationParameters params) {
+    Image fixedCoarse = null;
+    Image movingCoarse = null;
+    Image mask = null;
+    Image maskCoarse = null;
+    Transform centered = null;
+    try {
+      fixedCoarse = coarse(fixedImage);
+      movingCoarse = coarse(movingImage);
+      if (params.headMask()) {
+        mask = largestBodyMask(fixedImage);
+        maskCoarse = SimpleITK.shrink(mask, new VectorUInt32(new long[] {4, 4, 4}));
+      }
+      centered =
+          SimpleITK.centeredTransformInitializer(
+              fixedImage,
+              movingImage,
+              new VersorRigid3DTransform(),
+              params.alignGeometryCenters()
+                  ? CenteredTransformInitializerFilter.OperationModeType.GEOMETRY
+                  : CenteredTransformInitializerFilter.OperationModeType.MOMENTS);
+      List<double[]> candidates = new ArrayList<>();
+      List<Double> scores = new ArrayList<>();
+      for (double pitch : PITCH_DEG) {
+        for (double yaw : YAW_DEG) {
+          double[] rotation = {Math.toRadians(pitch), 0.0, Math.toRadians(yaw)};
+          candidates.add(rotation);
+          scores.add(
+              rotationScore(fixedCoarse, movingCoarse, maskCoarse, centered, rotation, params));
+        }
+      }
+      List<double[]> ranked = new ArrayList<>(candidates);
+      ranked.sort(Comparator.comparingDouble(c -> scores.get(candidates.indexOf(c))));
+      return ranked.subList(0, Math.min(MULTI_START_RUNS, ranked.size()));
+    } finally {
+      for (var image : new Image[] {fixedCoarse, movingCoarse, mask, maskCoarse}) {
+        if (image != null) {
+          image.delete();
+        }
+      }
+      if (centered != null) {
+        centered.delete();
+      }
+    }
+  }
+
+  private static Image coarse(Image image) {
+    Image smoothed = SimpleITK.smoothingRecursiveGaussian(image, 2.0);
+    try {
+      return SimpleITK.shrink(smoothed, new VectorUInt32(new long[] {4, 4, 4}));
+    } finally {
+      smoothed.delete();
+    }
+  }
+
+  private static double rotationScore(
+      Image fixedCoarse,
+      Image movingCoarse,
+      Image maskCoarse,
+      Transform centered,
+      double[] rotation,
+      RegistrationParameters params) {
+    VersorRigid3DTransform tx = new VersorRigid3DTransform(centered);
+    ImageRegistrationMethod method = new ImageRegistrationMethod();
+    try {
+      applyRotation(tx, rotation);
+      if (params.meanSquares()) {
+        method.setMetricAsMeanSquares();
+      } else {
+        method.setMetricAsMattesMutualInformation(params.histogramBins());
+      }
+      method.setMetricSamplingStrategy(ImageRegistrationMethod.MetricSamplingStrategyType.NONE);
+      if (maskCoarse != null) {
+        method.setMetricFixedMask(maskCoarse);
+      }
+      method.setInterpolator(InterpolatorEnum.sitkLinear);
+      method.setInitialTransform(tx, false);
+      return method.metricEvaluate(fixedCoarse, movingCoarse);
+    } finally {
+      method.delete();
+      tx.delete();
+    }
+  }
+
+  /** Replaces the rotation of the transform by Euler angles (X, Y, Z) about its own center. */
+  private static void applyRotation(VersorRigid3DTransform tx, double[] eulerRad) {
+    Euler3DTransform euler = new Euler3DTransform();
+    try {
+      euler.setCenter(tx.getFixedParameters());
+      euler.setRotation(eulerRad[0], eulerRad[1], eulerRad[2]);
+      tx.setMatrix(euler.getMatrix());
+    } finally {
+      euler.delete();
+    }
   }
 
   private static void reportProgress(DoubleConsumer listener, double progress) {
@@ -224,6 +380,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       RegistrationParameters params,
       boolean geometryInit,
       long samplingSeed,
+      double[] startRotationRad,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
     ImageRegistrationMethod registration = null;
@@ -242,6 +399,9 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           SimpleITK.centeredTransformInitializer(
               fixedImage, movingImage, new VersorRigid3DTransform(), initMode);
       rigidTx = new VersorRigid3DTransform(rawCenteredTx);
+      if (startRotationRad != null) {
+        applyRotation(rigidTx, startRotationRad);
+      }
 
       // 2. Mattes mutual information (or mean squares for the same contrast), stochastic sampling
       registration = new ImageRegistrationMethod();
