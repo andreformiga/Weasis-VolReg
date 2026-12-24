@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.dcm4che3.data.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.image.OpManager;
 import org.weasis.core.api.media.data.MediaSeries;
@@ -193,6 +194,50 @@ public final class FusionController {
                 checkerboardTilesAcross));
   }
 
+  /** Switches the registered overlay or checkerboard off, back to the side-by-side comparison. */
+  public static void hideRegisteredOverlay(MediaSeries<DicomImageElement> baseSeries) {
+    GuiExecutor.execute(
+        () -> {
+          for (ViewCanvas<DicomImageElement> view : containerViews()) {
+            if (resolveSourceSeries(view) == baseSeries && isOverlayShown(view, null)) {
+              OpManager disOp = view.getDisplayOpManager();
+              disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_ENABLED, Boolean.FALSE);
+              disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_CHECKERBOARD_TILE, 0);
+              clearCache(disOp);
+              view.getImageLayer().updateDisplayOperations();
+            }
+          }
+          EventManager.getInstance().refreshFusionWindowControl();
+        });
+  }
+
+  /**
+   * The checkerboard tiles of the registered overlay shown on the fixed series (0 for a blend), or
+   * -1 when no overlay of that pair is shown.
+   */
+  public static int registeredOverlayMode(
+      MediaSeries<DicomImageElement> baseSeries, MediaSeries<DicomImageElement> overlaySeries) {
+    for (ViewCanvas<DicomImageElement> view : containerViews()) {
+      if (resolveSourceSeries(view) == baseSeries && isOverlayShown(view, overlaySeries)) {
+        return view.getDisplayOpManager()
+            .getParamValue(FusionOp.OP_NAME, FusionOp.P_CHECKERBOARD_TILE, Integer.class)
+            .orElse(0);
+      }
+    }
+    return -1;
+  }
+
+  private static boolean isOverlayShown(
+      ViewCanvas<DicomImageElement> view, MediaSeries<DicomImageElement> overlaySeries) {
+    OpManager disOp = view.getDisplayOpManager();
+    return disOp
+            .getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_ENABLED, Boolean.class)
+            .orElse(false)
+        && (overlaySeries == null
+            || disOp.getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_SERIES).orElse(null)
+                == overlaySeries);
+  }
+
   private static void showOverlay(
       List<ViewCanvas<DicomImageElement>> views,
       MediaSeries<DicomImageElement> overlaySeries,
@@ -254,8 +299,9 @@ public final class FusionController {
       MediaSeries<DicomImageElement> moving,
       double[] matrix) {
     var previousSeries = movingView.getSeries();
+    double[] window = sharedWindow(fixedView, fixed, moving);
     java.util.concurrent.CompletableFuture.supplyAsync(
-            () -> RegisteredResliceSeries.build(fixed, moving, matrix))
+            () -> RegisteredResliceSeries.build(fixed, moving, matrix, window))
         .whenComplete(
             (reconstruction, failure) ->
                 GuiExecutor.execute(
@@ -288,6 +334,20 @@ public final class FusionController {
                       manager.updateComponentsListener(container.getSelectedViewCanvas());
                       RegisteredMpr.open(manager, container, fixedView, movingView);
                     }));
+  }
+
+  /** Width and center of the fixed view when both series are CT, else null. */
+  private static double[] sharedWindow(
+      ViewCanvas<DicomImageElement> fixedView,
+      MediaSeries<DicomImageElement> fixed,
+      MediaSeries<DicomImageElement> moving) {
+    if (!"CT".equals(modalityOf(fixed)) || !"CT".equals(modalityOf(moving))) { // NON-NLS
+      return null;
+    }
+    return fixedView.getActionValue(ActionW.WINDOW.cmd()) instanceof Number width
+            && fixedView.getActionValue(ActionW.LEVEL.cmd()) instanceof Number level
+        ? new double[] {width.doubleValue(), level.doubleValue()}
+        : null;
   }
 
   /** {@code true} while the rectified volume of the given overlay series is being built. */

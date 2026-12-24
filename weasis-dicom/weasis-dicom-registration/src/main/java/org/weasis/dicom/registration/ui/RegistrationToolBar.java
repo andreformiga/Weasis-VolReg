@@ -42,6 +42,7 @@ public class RegistrationToolBar extends WtoolBar {
   private final BiConsumer<DicomSeries, DicomSeries> registrar;
 
   private DicomSeries fixed;
+  private Runnable onPickStart = () -> {};
 
   public RegistrationToolBar(
       int index, Consumer<String> status, BiConsumer<DicomSeries, DicomSeries> registrar) {
@@ -53,9 +54,17 @@ public class RegistrationToolBar extends WtoolBar {
         e -> {
           boolean picking = pickButton.isSelected();
           setPicking(picking);
+          if (picking) {
+            onPickStart.run();
+          }
           report(Messages.getString(picking ? "pick.fixed" : "pick.canceled"));
         });
     add(pickButton);
+  }
+
+  /** Runs when the button is switched on, to let other tools stand down. */
+  public void setOnPickStart(Runnable onPickStart) {
+    this.onPickStart = onPickStart;
   }
 
   private void setPicking(boolean picking) {

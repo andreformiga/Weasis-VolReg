@@ -134,12 +134,23 @@ public final class FusionVolumeResampler {
   /** Reconstructs modality values on the fixed slice grid with trilinear interpolation. */
   static PlanarImage resampleRegisteredValues(
       Volume<?, ?> volume, GeometryOfSlice plane, int width, int height, double[] matrix) {
+    return resampleRegisteredValues(
+        volume, plane, width, height, matrix, (float) volume.getMinimumAsDouble());
+  }
+
+  /** Same, with the value given to the points outside the volume. */
+  static PlanarImage resampleRegisteredValues(
+      Volume<?, ?> volume,
+      GeometryOfSlice plane,
+      int width,
+      int height,
+      double[] matrix,
+      float background) {
     PlaneVectors vectors = PlaneVectors.of(volume, plane, width, height, matrix);
     if (vectors == null) {
       return null;
     }
     float[] data = new float[width * height];
-    float background = (float) volume.getMinimumAsDouble();
     resample(
         volume,
         vectors,

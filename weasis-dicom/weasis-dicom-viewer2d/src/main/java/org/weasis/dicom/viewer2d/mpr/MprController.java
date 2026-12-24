@@ -23,7 +23,9 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -38,6 +40,7 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3i;
 import org.weasis.core.api.gui.model.ViewModel;
+import org.weasis.core.api.gui.model.ViewModelChangeListener;
 import org.weasis.core.api.gui.util.ComboItemListener;
 import org.weasis.core.api.gui.util.Feature;
 import org.weasis.core.api.gui.util.Feature.ComboItemListenerValue;
@@ -110,8 +113,11 @@ public class MprController
   private boolean graphicsRefreshing;
   private Timer scrollEndTimer;
   private MprController linked;
+  private boolean panZoomSyncing;
+  private final Map<MprView, ViewModelChangeListener> zoomPanListeners = new IdentityHashMap<>();
   private boolean propagating;
   private boolean freeRotation;
+  private double scrollStep = 1.0;
   private Point freeRotationLast;
   private Point freeRotationPivot;
 
@@ -634,6 +640,16 @@ public class MprController
     }
   }
 
+  /** Scroll positions, in voxels, that cover the distance between two slices of the series. */
+  public double getScrollStep() {
+    return scrollStep;
+  }
+
+  /** Makes one scroll step as long as the slice interval of the original series. */
+  public void useSeriesScrollStep() {
+    scrollStep = Volume.scrollStep(volume);
+  }
+
   public boolean isFreeRotation() {
     return freeRotation;
   }
@@ -682,7 +698,6 @@ public class MprController
     pinCenterToMouse(view);
     view.repaint();
     fireCrossHairChanged();
-    syncPanOfLinked(view);
   }
 
   /** Pans the view so that the crosshair stays under the cursor where the rotation started. */
@@ -1134,11 +1149,58 @@ public class MprController
     first.linked = second;
     second.linked = first;
     first.propagateToLinked();
+    first.linkZoomAndPan(second);
     return true;
   }
 
+  /** Both views show the same zoom and pan, whatever moves them, starting with the first one. */
+  private void linkZoomAndPan(MprController other) {
+    for (MprView view : getMprViews()) {
+      for (MprView otherView : other.getMprViews()) {
+        view.getViewModel().addViewModelChangeListener(zoomPanLink(view, otherView));
+        otherView.getViewModel().addViewModelChangeListener(zoomPanLink(otherView, view));
+        copyZoomAndPan(view, otherView);
+      }
+    }
+  }
+
+  private ViewModelChangeListener zoomPanLink(MprView from, MprView to) {
+    ViewModelChangeListener listener =
+        model -> {
+          if (linked != null && !panZoomSyncing) {
+            panZoomSyncing = true;
+            try {
+              copyZoomAndPan(from, to);
+            } finally {
+              panZoomSyncing = false;
+            }
+          }
+        };
+    zoomPanListeners.put(from, listener);
+    return listener;
+  }
+
+  private static void copyZoomAndPan(MprView from, MprView to) {
+    ViewModel source = from.getViewModel();
+    ViewModel target = to.getViewModel();
+    if (source.getViewScale() != target.getViewScale()) {
+      to.zoom(source.getViewScale());
+    }
+    if (source.getModelOffsetX() != target.getModelOffsetX()
+        || source.getModelOffsetY() != target.getModelOffsetY()) {
+      to.setCenter(source.getModelOffsetX(), source.getModelOffsetY());
+    }
+  }
+
   public void unlink() {
+    zoomPanListeners.forEach((view, l) -> view.getViewModel().removeViewModelChangeListener(l));
+    zoomPanListeners.clear();
     MprController other = linked;
+    if (other != null) {
+      other.zoomPanListeners.forEach(
+          (view, l) -> view.getViewModel().removeViewModelChangeListener(l));
+      other.zoomPanListeners.clear();
+    }
     linked = null;
     if (other != null && other.linked == this) {
       other.linked = null;
@@ -1157,18 +1219,6 @@ public class MprController
       other.fireCrossHairChanged();
     } finally {
       propagating = false;
-    }
-  }
-
-  /** Gives the linked views the pan of this one, so that both show the same region. */
-  private void syncPanOfLinked(MprView view) {
-    MprController other = linked;
-    if (other == null) {
-      return;
-    }
-    for (MprView otherView : other.getMprViews()) {
-      otherView.setCenter(
-          view.getViewModel().getModelOffsetX(), view.getViewModel().getModelOffsetY());
     }
   }
 

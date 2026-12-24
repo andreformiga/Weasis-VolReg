@@ -1307,6 +1307,19 @@ public abstract sealed class Volume<T extends Number, A>
     return pixelRatio;
   }
 
+  /** Voxels of the isotropic grid between two slices of the source stack, at least one. */
+  static double scrollStep(Volume<?, ?> volume) {
+    if (volume == null || volume.getStack() == null) {
+      return 1.0;
+    }
+    return scrollStep(volume.getStack().getSliceSpace(), volume.getMinPixelRatio());
+  }
+
+  static double scrollStep(double sliceSpace, double minPixelRatio) {
+    double step = sliceSpace / minPixelRatio;
+    return Double.isFinite(step) && step > 1.0 ? step : 1.0;
+  }
+
   public double getMinPixelRatio() {
     return Math.min(pixelRatio.x, Math.min(pixelRatio.y, pixelRatio.z));
   }

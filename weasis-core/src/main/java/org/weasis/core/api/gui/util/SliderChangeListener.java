@@ -40,6 +40,7 @@ public abstract class SliderChangeListener extends MouseActionAdapter
   protected Double realMin;
   protected Double realMax;
   private volatile boolean lockCursor;
+  private volatile double scrollScale = 1.0;
 
   protected SliderChangeListener(
       Feature<? extends ActionState> action, int min, int max, int value) {
@@ -359,7 +360,8 @@ public abstract class SliderChangeListener extends MouseActionAdapter
         // Accelerate the action if ctrl or shift is down
         double acceleratorKey =
             (modifier & mask) == 0 ? 1.0 : (modifier & mask) == mask ? 5.0 : 2.5;
-        double val = (position - lastPosition) * getMouseSensitivity() * acceleratorKey;
+        double val =
+            (position - lastPosition) * getMouseSensitivity() * acceleratorKey * scrollScale;
         if (MathUtil.isEqualToZero(val)) {
           lockCursor(e, position);
           return;
@@ -385,6 +387,17 @@ public abstract class SliderChangeListener extends MouseActionAdapter
         }
       }
     }
+  }
+
+  /** Number of slider positions a wheel notch or a drag unit moves (1 by default). */
+  public void setScrollScale(double scrollScale) {
+    this.scrollScale = scrollScale > 0.0 ? scrollScale : 1.0;
+  }
+
+  /** Converts wheel notches to slider positions with the scroll scale, at least one when not 0. */
+  public int scaleSteps(int steps) {
+    int scaled = (int) Math.round(steps * scrollScale);
+    return scaled == 0 ? Integer.signum(steps) : scaled;
   }
 
   public void setLockCursor(boolean lockCursor) {
@@ -414,7 +427,7 @@ public abstract class SliderChangeListener extends MouseActionAdapter
   @Override
   public void mouseWheelMoved(MouseWheelEvent e) {
     if (basicState.isActionEnabled() && !e.isConsumed()) {
-      setSliderValue(getSliderValue() + e.getWheelRotation() * e.getScrollAmount());
+      setSliderValue(getSliderValue() + scaleSteps(e.getWheelRotation() * e.getScrollAmount()));
     }
   }
 
