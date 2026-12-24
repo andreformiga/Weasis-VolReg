@@ -448,9 +448,15 @@ jobs:
           Get-CimInstance Win32_Process -Filter "ParentProcessId=$($proc.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           if (-not (Test-Path (Join-Path $data ".weasis"))) { throw "portable-data/.weasis was not created by the launch" }
-          $hit = Get-ChildItem $data -Recurse -Filter "*.log" | Select-String -Pattern "weasis-dicom-registration|SimpleITK|3D registration" -List
-          if (-not $hit) { throw "No log mentions the registration module" }
-          Write-Host "Registration module found in: $($hit.Path -join ', ')"
+          # The cache keeps each installed bundle with its origin in revision.location and its
+          # native libraries next to it: both must show the registration module.
+          $cache = Join-Path $data ".weasis"
+          $inst = Get-ChildItem $cache -Recurse -Filter "revision.location" | Select-String -Pattern "weasis-dicom-registration" -List
+          if (-not $inst) { throw "The registration bundle was not installed in the bundle cache" }
+          Write-Host "Registration bundle installed: $($inst.Path -join ', ')"
+          $nat = Get-ChildItem $cache -Recurse -Filter "SimpleITKJava.dll" | Select-Object -First 1
+          if (-not $nat) { throw "SimpleITKJava.dll was not extracted in the bundle cache" }
+          Write-Host "Native library: $($nat.FullName)"
 
       - name: Add checksum sha256 file
         shell: bash
