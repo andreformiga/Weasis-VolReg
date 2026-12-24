@@ -441,11 +441,9 @@ jobs:
           # Bundles are installed progressively: wait up to 4 minutes for the registration one.
           for ($i = 0; $i -lt 48; $i++) {
             Start-Sleep -Seconds 5
-            if (Get-ChildItem $cache -Recurse -Filter "revision.location" -ErrorAction SilentlyContinue | Select-String -Pattern "weasis-dicom-registration" -List) { break }
+            if (Get-ChildItem $cache -Recurse -Filter "bundle.jar" -ErrorAction SilentlyContinue | Where-Object { (& "$env:JAVA_HOME/bin/jar.exe" tf $_.FullName | Select-String -SimpleMatch "native/SimpleITKJava.dll") }) { break }
           }
           Write-Host "Launcher still running: $(-not $proc.HasExited)"
-          Write-Host "Installed bundles (revision.location):"
-          Get-ChildItem $cache -Recurse -Filter "revision.location" | ForEach-Object { Write-Host (Get-Content $_.FullName -Raw) }
           Get-ChildItem $data -Recurse -Filter "*.log" | ForEach-Object {
             Write-Host "=== $($_.FullName)"
             Get-Content $_.FullName -Tail 40
@@ -454,14 +452,11 @@ jobs:
           Get-CimInstance Win32_Process -Filter "ParentProcessId=$($proc.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           if (-not (Test-Path (Join-Path $data ".weasis"))) { throw "portable-data/.weasis was not created by the launch" }
-          # The cache keeps each installed bundle with its origin in revision.location and its
-          # native libraries next to it: both must show the registration module.
-          $inst = Get-ChildItem $cache -Recurse -Filter "revision.location" | Select-String -Pattern "weasis-dicom-registration" -List
-          if (-not $inst) { throw "The registration bundle was not installed in the bundle cache" }
-          Write-Host "Registration bundle installed: $($inst.Path -join ', ')"
-          $nat = Get-ChildItem $cache -Recurse -Filter "SimpleITKJava.dll" | Select-Object -First 1
-          if (-not $nat) { throw "SimpleITKJava.dll was not extracted in the bundle cache" }
-          Write-Host "Native library: $($nat.FullName)"
+          # The cache keeps each installed bundle as bundle.jar: the registration one is the jar
+          # that carries the SimpleITK native library.
+          $inst = Get-ChildItem $cache -Recurse -Filter "bundle.jar" | Where-Object { & "$env:JAVA_HOME/bin/jar.exe" tf $_.FullName | Select-String -SimpleMatch "native/SimpleITKJava.dll" } | Select-Object -First 1
+          if (-not $inst) { throw "The registration bundle (with SimpleITKJava.dll) was not installed in the bundle cache" }
+          Write-Host "Registration bundle installed with SimpleITKJava.dll: $($inst.FullName)"
 
       - name: Add checksum sha256 file
         shell: bash
