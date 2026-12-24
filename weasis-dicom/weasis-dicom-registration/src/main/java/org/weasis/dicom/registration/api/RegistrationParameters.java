@@ -28,6 +28,10 @@ import java.util.Objects;
  *     from the intensity centers of mass (MOMENTS)
  * @param verifyWithSecondStart if true, registers a second time from the other initialization with
  *     another random sampling and reports how much the two results differ
+ * @param meanSquares if true, uses the mean squares metric instead of mutual information, which
+ *     recovers larger rotations more reliably when both volumes have the same contrast (CT with CT)
+ * @param headMask if true, only the largest connected body of the fixed volume above -300 is
+ *     sampled, so that a table or head holder fixed to the scanner does not bias the result (CT)
  */
 public record RegistrationParameters(
     int histogramBins,
@@ -39,7 +43,62 @@ public record RegistrationParameters(
     long[] shrinkFactors,
     double[] smoothingSigmasMm,
     boolean alignGeometryCenters,
-    boolean verifyWithSecondStart) {
+    boolean verifyWithSecondStart,
+    boolean meanSquares,
+    boolean headMask) {
+
+  public RegistrationParameters(
+      int histogramBins,
+      double samplingPercentage,
+      double learningRate,
+      double minStep,
+      int maxIterations,
+      double relaxationFactor,
+      long[] shrinkFactors,
+      double[] smoothingSigmasMm,
+      boolean alignGeometryCenters,
+      boolean verifyWithSecondStart,
+      boolean meanSquares) {
+    this(
+        histogramBins,
+        samplingPercentage,
+        learningRate,
+        minStep,
+        maxIterations,
+        relaxationFactor,
+        shrinkFactors,
+        smoothingSigmasMm,
+        alignGeometryCenters,
+        verifyWithSecondStart,
+        meanSquares,
+        false);
+  }
+
+  public RegistrationParameters(
+      int histogramBins,
+      double samplingPercentage,
+      double learningRate,
+      double minStep,
+      int maxIterations,
+      double relaxationFactor,
+      long[] shrinkFactors,
+      double[] smoothingSigmasMm,
+      boolean alignGeometryCenters,
+      boolean verifyWithSecondStart) {
+    this(
+        histogramBins,
+        samplingPercentage,
+        learningRate,
+        minStep,
+        maxIterations,
+        relaxationFactor,
+        shrinkFactors,
+        smoothingSigmasMm,
+        alignGeometryCenters,
+        verifyWithSecondStart,
+        false,
+        false);
+  }
 
   public RegistrationParameters(
       int histogramBins,
@@ -61,6 +120,8 @@ public record RegistrationParameters(
         shrinkFactors,
         smoothingSigmasMm,
         alignGeometryCenters,
+        false,
+        false,
         false);
   }
 

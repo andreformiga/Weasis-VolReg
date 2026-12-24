@@ -170,6 +170,15 @@ public class RegistrationTool extends PluginTool {
     FusionController.showRegisteredOverlay(fixed, moving, checkerboardTilesAcross);
   }
 
+  private static String modalityOf(DicomSeries series) {
+    return TagD.getTagValue(series, Tag.Modality, String.class);
+  }
+
+  private static boolean sameModality(DicomSeries fixed, DicomSeries moving) {
+    String a = modalityOf(fixed);
+    return a != null && a.equals(modalityOf(moving));
+  }
+
   /** Aligns the pair on the shared patient coordinates, undoing any computed registration. */
   private void resetRegistration() {
     DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
@@ -226,7 +235,9 @@ public class RegistrationTool extends PluginTool {
             new long[] {4L, 2L, 1L},
             new double[] {2.0, 1.0, 0.0},
             geometryInitCheck.isSelected(),
-            verifyCheck.isSelected());
+            verifyCheck.isSelected(),
+            sameModality(fixed, moving),
+            sameModality(fixed, moving) && "CT".equals(modalityOf(fixed)));
 
     cancelFlag.set(false);
     runBtn.setEnabled(false);
