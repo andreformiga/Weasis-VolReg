@@ -421,12 +421,18 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Missing ${{ env.NAME }}.exe" }
           if (-not (Test-Path (Join-Path $root.FullName "portable-data"))) { throw "Missing portable-data folder" }
           if (-not (Select-String -Path (Join-Path $root.FullName "app/${{ env.NAME }}.cfg") -Pattern 'Duser.home=\$ROOTDIR.portable-data' -Quiet)) { throw "Missing user.home option in ${{ env.NAME }}.cfg" }
-          $reg = Get-ChildItem $root.FullName -Recurse -Filter "weasis-dicom-registration-*.jar" | Select-Object -First 1
-          if (-not $reg) { throw "Missing the registration bundle" }
+          $reg = Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-registration*" } | Select-Object -First 1
+          if (-not $reg) {
+            Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-*" } | ForEach-Object { Write-Host $_.FullName }
+            throw "Missing the registration bundle"
+          }
           Write-Host "Registration bundle: $($reg.FullName)"
-          $dll = & "$env:JAVA_HOME/bin/jar.exe" tf $reg.FullName | Select-String "SimpleITKJava.dll"
-          if (-not $dll) { throw "SimpleITKJava.dll is not in the registration bundle" }
-          Write-Host "Native library in bundle: $dll"
+          # Bundles are packed as .jar.xz in the distribution: the DLL is then checked by the launch.
+          if ($reg.Extension -eq ".jar") {
+            $dll = & "$env:JAVA_HOME/bin/jar.exe" tf $reg.FullName | Select-String "SimpleITKJava.dll"
+            if (-not $dll) { throw "SimpleITKJava.dll is not in the registration bundle" }
+            Write-Host "Native library in bundle: $dll"
+          }
 
           # Short launch: the app must create its data under portable-data and load the module.
           $proc = Start-Process -FilePath $exe -PassThru -WorkingDirectory $root.FullName
