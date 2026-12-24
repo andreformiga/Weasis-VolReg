@@ -397,6 +397,7 @@ jobs:
         if: matrix.wsystem == 'windows'
         shell: bash
         run: |
+          echo "APP_ARTIFACT=weasis-windows-${{ matrix.warc }}-${{ env.WEASIS_VERSION }}" >> $GITHUB_ENV
           PORTABLE="portable/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable"
           mkdir -p "$PORTABLE"
           cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
