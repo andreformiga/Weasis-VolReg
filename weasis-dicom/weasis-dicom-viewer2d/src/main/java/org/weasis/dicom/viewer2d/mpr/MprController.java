@@ -109,6 +109,8 @@ public class MprController
   private final MprGraphicStore graphicStore = new MprGraphicStore();
   private boolean graphicsRefreshing;
   private Timer scrollEndTimer;
+  private MprController linked;
+  private boolean propagating;
   private boolean freeRotation;
   private Point freeRotationLast;
   private Point freeRotationPivot;
@@ -162,6 +164,10 @@ public class MprController
 
   protected void initListeners(MprView view) {
     if (arcBall == null) {
+      // The views call this again when their plane is set: never register twice
+      view.removeMouseListener(this);
+      view.removeMouseMotionListener(this);
+      view.removeMouseWheelListener(this);
       view.addMouseListener(this);
       view.addMouseMotionListener(this);
       initScrollEndTimer();
@@ -190,8 +196,12 @@ public class MprController
     return axesControl;
   }
 
+  /** The views of the planes this controller shows (one when a single plane is reconstructed). */
   public List<MprView> getMprViews() {
-    return List.of(axial.getMprView(), coronal.getMprView(), sagittal.getMprView());
+    return Stream.of(axial, coronal, sagittal)
+        .map(MprAxis::getMprView)
+        .filter(Objects::nonNull)
+        .toList();
   }
 
   public Volume<?, ?> getVolume() {
@@ -662,6 +672,7 @@ public class MprController
     // Planes turn opposite to the content: the surface under the cursor follows the drag
     axesControl.tiltAroundViewAxes(view.getPlane(), dx * step, -dy * step);
 
+    view.getMprAxis().updateImage();
     Pair<MprAxis, MprAxis> pair = getCrossAxis(view.getMprAxis());
     if (pair != null) {
       pair.first().updateImage();
@@ -671,6 +682,7 @@ public class MprController
     pinCenterToMouse(view);
     view.repaint();
     fireCrossHairChanged();
+    syncPanOfLinked(view);
   }
 
   /** Pans the view so that the crosshair stays under the cursor where the rotation started. */
@@ -1109,10 +1121,62 @@ public class MprController
     this.arcBall = arcBall;
   }
 
+  /**
+   * Makes the two controllers show the same plane: a rotation, scroll or move on one is copied to
+   * the other. Both volumes must be on the same grid, as a series reconstructed on another one.
+   */
+  public static boolean link(MprController first, MprController second) {
+    Volume<?, ?> a = first.volume;
+    Volume<?, ?> b = second.volume;
+    if (a == null || b == null || a.getSliceSize() != b.getSliceSize()) {
+      return false;
+    }
+    first.linked = second;
+    second.linked = first;
+    first.propagateToLinked();
+    return true;
+  }
+
+  public void unlink() {
+    MprController other = linked;
+    linked = null;
+    if (other != null && other.linked == this) {
+      other.linked = null;
+    }
+  }
+
+  private void propagateToLinked() {
+    MprController other = linked;
+    if (other == null || propagating || other.volume == null) {
+      return;
+    }
+    propagating = true;
+    try {
+      other.axesControl.copyStateFrom(axesControl);
+      other.updateAllViews();
+      other.fireCrossHairChanged();
+    } finally {
+      propagating = false;
+    }
+  }
+
+  /** Gives the linked views the pan of this one, so that both show the same region. */
+  private void syncPanOfLinked(MprView view) {
+    MprController other = linked;
+    if (other == null) {
+      return;
+    }
+    for (MprView otherView : other.getMprViews()) {
+      otherView.setCenter(
+          view.getViewModel().getModelOffsetX(), view.getViewModel().getModelOffsetY());
+    }
+  }
+
   public void fireCrossHairChanged() {
     if (volume == null) {
       return;
     }
+    propagateToLinked();
     Vector3d center = axesControl.getCenter();
     double sliceSize = volume.getSliceSize();
     Vector3i volSize = volume.getSize();
@@ -1132,6 +1196,7 @@ public class MprController
   }
 
   public void dispose() {
+    unlink();
     CompletableFuture<Void> future = this.segBuildFuture;
     if (future != null && !future.isDone()) {
       future.cancel(true);
@@ -1185,7 +1250,8 @@ public class MprController
   private double calculateViewScale(double width, double height, MprAxis axis) {
     MprView view = axis.getMprView();
     if (view == null) {
-      return 0.0;
+      // A plane that is not shown does not limit the fit
+      return Double.MAX_VALUE;
     }
     ViewModel viewModel = view.getViewModel();
     double viewScale = Math.min(view.getWidth() / width, view.getHeight() / height);

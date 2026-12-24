@@ -1,0 +1,56 @@
+/*
+ * Copyright (c) 2024 Weasis Team and other contributors.
+ *
+ * This program and the accompanying materials are made available under the terms of the Eclipse
+ * Public License 2.0 which is available at https://www.eclipse.org/legal/epl-2.0, or the Apache
+ * License, Version 2.0 which is available at https://www.apache.org/licenses/LICENSE-2.0.
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+ */
+package org.weasis.dicom.viewer2d.mpr;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.weasis.core.ui.editor.image.ImageViewerPlugin;
+import org.weasis.core.ui.editor.image.ViewCanvas;
+import org.weasis.dicom.codec.DicomImageElement;
+import org.weasis.dicom.viewer2d.EventManager;
+
+/**
+ * Shows a registered pair as two MPR planes of the same grid, linked so that a rotation, scroll or
+ * move on one is applied to the other. The moving series is already reconstructed on the fixed
+ * grid, so the same plane of both is the same physical plane, which the registration matrix put
+ * there.
+ */
+public final class RegisteredMpr {
+  private static final Logger LOGGER = LoggerFactory.getLogger(RegisteredMpr.class);
+
+  private RegisteredMpr() {}
+
+  public static void open(
+      EventManager eventManager,
+      ImageViewerPlugin<DicomImageElement> container,
+      ViewCanvas<DicomImageElement> fixedView,
+      ViewCanvas<DicomImageElement> reconstructedView) {
+    if (!InPlaceMpr.canOpen(fixedView) || !InPlaceMpr.canOpen(reconstructedView)) {
+      return;
+    }
+    MprView[] views = new MprView[2];
+    AtomicInteger ready = new AtomicInteger();
+    InPlaceMpr.open(
+        eventManager, container, fixedView, view -> linkWhenReady(views, 0, view, ready));
+    InPlaceMpr.open(
+        eventManager, container, reconstructedView, view -> linkWhenReady(views, 1, view, ready));
+  }
+
+  private static void linkWhenReady(MprView[] views, int index, MprView view, AtomicInteger ready) {
+    views[index] = view;
+    if (ready.incrementAndGet() < views.length) {
+      return;
+    }
+    if (!MprController.link(views[0].getMprController(), views[1].getMprController())) {
+      LOGGER.warn("The registered pair does not share a grid, its planes are not linked");
+    }
+  }
+}
