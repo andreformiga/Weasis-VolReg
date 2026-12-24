@@ -76,6 +76,72 @@ class SimpleItkRegistrationRecoveryTest {
     }
   }
 
+  @Test
+  void recovers_a_pitch_with_a_table_fixed_to_the_scanner() {
+    Image fixedHead = airAround(blobs());
+    Euler3DTransform known = new Euler3DTransform();
+    known.setRotation(Math.toRadians(12), 0.0, Math.toRadians(4));
+    known.setTranslation(vector(3.0, -2.0, 1.5));
+    Image movingHead =
+        SimpleITK.resample(
+            fixedHead, fixedHead, known.getInverse(), InterpolatorEnum.sitkLinear, -1000.0);
+    Image fixed = withTable(fixedHead);
+    Image moving = withTable(movingHead);
+
+    RegistrationParameters params =
+        new RegistrationParameters(
+            32,
+            1.0,
+            2.0,
+            1.0e-4,
+            200,
+            0.5,
+            new long[] {2, 1},
+            new double[] {1.0, 0.0},
+            true,
+            false,
+            true,
+            true);
+    double[] m =
+        SimpleItkRigidRegistrationService.registerImages(fixed, moving, params, null, null)
+            .fixedToMoving4x4();
+
+    double[][] points = {{20, 30, 40}, {50, 25, 35}, {35, 55, 45}, {40, 40, 40}};
+    for (double[] p : points) {
+      VectorDouble expected = known.transformPoint(vector(p[0], p[1], p[2]));
+      double[] actual = apply(m, p);
+      assertEquals(expected.get(0), actual[0], 1.5, "x");
+      assertEquals(expected.get(1), actual[1], 1.5, "y");
+      assertEquals(expected.get(2), actual[2], 1.5, "z");
+    }
+  }
+
+  /** Puts the blobs in air (-1000), like a head in a CT, keeping their inner gradients. */
+  private static Image airAround(Image image) {
+    for (int z = 0; z < SIZE; z++) {
+      for (int y = 0; y < SIZE; y++) {
+        for (int x = 0; x < SIZE; x++) {
+          VectorUInt32 index = new VectorUInt32(new long[] {x, y, z});
+          float v = image.getPixelAsFloat(index);
+          image.setPixelAsFloat(index, v > 5f ? 5f * v : -1000f);
+        }
+      }
+    }
+    return image;
+  }
+
+  /** Adds a bright plate at the bottom that stays in place whatever the head does. */
+  private static Image withTable(Image head) {
+    for (int z = 0; z < 2; z++) {
+      for (int y = 0; y < SIZE; y++) {
+        for (int x = 0; x < SIZE; x++) {
+          head.setPixelAsFloat(new VectorUInt32(new long[] {x, y, z}), 1500f);
+        }
+      }
+    }
+    return head;
+  }
+
   private static double[] apply(double[] m, double[] p) {
     double[] out = new double[3];
     for (int r = 0; r < 3; r++) {
