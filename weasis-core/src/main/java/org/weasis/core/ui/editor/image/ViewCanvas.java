@@ -170,6 +170,7 @@ public interface ViewCanvas<E extends ImageElement>
     if (actionName.equals(ActionW.WINLEVEL.cmd())
         || actionName.equals(ActionW.WINDOW.cmd())
         || actionName.equals(ActionW.LEVEL.cmd())
+        || actionName.equals(ActionW.ZOOM.cmd())
         || actionName.equals(ActionW.SCROLL_SERIES.cmd())) {
       setLockCursor(adapter);
     }
@@ -227,6 +228,23 @@ public interface ViewCanvas<E extends ImageElement>
       addMouseAdapter(actions.getRight(), InputEvent.BUTTON3_DOWN_MASK); // right mouse button
     }
     getJComponent().addMouseWheelListener(getMouseAdapter(actions.getWheel()));
+    enableContextMenuClick(actions);
+  }
+
+  /** Keeps the context menu on a right click without drag when no button is bound to it. */
+  private void enableContextMenuClick(MouseActions actions) {
+    String menu = ActionW.CONTEXTMENU.cmd();
+    boolean bound =
+        menu.equals(actions.getLeft())
+            || menu.equals(actions.getMiddle())
+            || menu.equals(actions.getRight());
+    if (getMouseAdapter(menu) instanceof ContextMenuHandler<?> handler) {
+      handler.setClickOnly(!bound);
+      if (!bound) {
+        JComponent c = getJComponent();
+        c.addMouseListener(handler);
+      }
+    }
   }
 
   MouseActionAdapter getMouseAdapter(String command);

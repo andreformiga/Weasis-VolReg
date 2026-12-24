@@ -545,21 +545,21 @@
     },
     {
       "code": "weasis.toolbar.mouse.left",
-      "value": "winLevel",
+      "value": "zoom",
       "description": "Left mouse button action, possible values: pan|winLevel|sequence|zoom|rotation|measure|drawings|contextMenu|crosshair|none",
       "type": "F",
       "category": "VIEWER"
     },
     {
       "code": "weasis.toolbar.mouse.middle",
-      "value": "pan",
+      "value": "winLevel",
       "description": "Middle mouse button action, possible values: pan|winLevel|sequence|zoom|rotation|measure|drawings|contextMenu|crosshair|none",
       "type": "F",
       "category": "VIEWER"
     },
     {
       "code": "weasis.toolbar.mouse.right",
-      "value": "contextMenu",
+      "value": "sequence",
       "description": "Right mouse button action, possible values: pan|winLevel|sequence|zoom|rotation|measure|drawings|contextMenu|crosshair|none",
       "type": "F",
       "category": "VIEWER"
