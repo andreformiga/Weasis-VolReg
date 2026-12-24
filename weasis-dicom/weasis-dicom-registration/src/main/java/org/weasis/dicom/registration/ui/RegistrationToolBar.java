@@ -11,15 +11,17 @@ package org.weasis.dicom.registration.ui;
 
 import java.awt.AWTEvent;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
 import java.awt.event.MouseEvent;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javax.swing.JToggleButton;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.util.ResourceUtil;
-import org.weasis.core.api.util.ResourceUtil.ActionIcon;
 import org.weasis.core.ui.editor.image.ViewCanvas;
 import org.weasis.core.ui.util.WtoolBar;
 import org.weasis.dicom.codec.DicomImageElement;
@@ -34,14 +36,21 @@ import org.weasis.dicom.viewer2d.fusion.FusionController;
  */
 public class RegistrationToolBar extends WtoolBar {
 
+  private static final String REGISTRATION_ICON = "svg/action/registration.svg"; // NON-NLS
+
   private final JToggleButton pickButton =
-      new JToggleButton(ResourceUtil.getToolBarIcon(ActionIcon.SYNCH));
+      new JToggleButton(
+          ResourceUtil.getIcon(REGISTRATION_ICON)
+              .derive(ResourceUtil.TOOLBAR_ICON_SIZE, ResourceUtil.TOOLBAR_ICON_SIZE));
   private final AWTEventListener clickListener = this::onAwtEvent;
 
   private final Consumer<String> status;
   private final BiConsumer<DicomSeries, DicomSeries> registrar;
 
+  private final Map<Component, Cursor> savedCursors = new WeakHashMap<>();
+
   private DicomSeries fixed;
+  private Cursor pickCursor;
 
   public RegistrationToolBar(
       int index, Consumer<String> status, BiConsumer<DicomSeries, DicomSeries> registrar) {
@@ -63,12 +72,34 @@ public class RegistrationToolBar extends WtoolBar {
     pickButton.setSelected(picking);
     Toolkit toolkit = Toolkit.getDefaultToolkit();
     toolkit.removeAWTEventListener(clickListener);
+    restoreCursors();
     if (picking) {
+      pickCursor = RegistrationCursor.create(RegistrationCursor.FIXED_STEP);
       toolkit.addAWTEventListener(clickListener, AWTEvent.MOUSE_EVENT_MASK);
     }
   }
 
+  /** Shows the pick cursor on the view under the mouse, remembering the cursor it replaces. */
+  private void showPickCursor(Component view) {
+    if (pickCursor == null || view == null || view.getCursor() == pickCursor) {
+      return;
+    }
+    savedCursors.putIfAbsent(view, view.isCursorSet() ? view.getCursor() : null);
+    view.setCursor(pickCursor);
+  }
+
+  private void restoreCursors() {
+    savedCursors.forEach(Component::setCursor);
+    savedCursors.clear();
+    pickCursor = null;
+  }
+
   private void onAwtEvent(AWTEvent event) {
+    if ((event.getID() == MouseEvent.MOUSE_MOVED || event.getID() == MouseEvent.MOUSE_ENTERED)
+        && event instanceof MouseEvent move) {
+      showPickCursor(viewOf(move.getComponent()));
+      return;
+    }
     if (event.getID() != MouseEvent.MOUSE_PRESSED
         || !(event instanceof MouseEvent mouse)
         || mouse.getButton() != MouseEvent.BUTTON1
@@ -97,6 +128,11 @@ public class RegistrationToolBar extends WtoolBar {
 
   private void pickFixed(DicomSeries series) {
     fixed = series;
+    Cursor movingCursor = RegistrationCursor.create(RegistrationCursor.MOVING_STEP);
+    if (movingCursor != null) {
+      pickCursor = movingCursor;
+      savedCursors.keySet().forEach(c -> c.setCursor(movingCursor));
+    }
     report(Messages.getString("pick.moving"));
   }
 
