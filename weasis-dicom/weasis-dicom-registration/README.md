@@ -9,6 +9,11 @@ It estimates a six degrees of freedom transform between a fixed and a moving ser
 - `fixedToMovingLps4x4` maps a point of the fixed volume into the moving volume, which is what backward resampling needs.
 - `movingToFixedLps4x4` is its analytic inverse.
 
+## Registering from the toolbar
+
+The synchronization button of the "3D registration (SimpleITK)" toolbar starts the selection.
+The first view clicked gives the fixed series, the second one the series registered onto it, and the registration then runs in the side panel.
+
 ## Build on Windows x64
 
 The bundle embeds the Windows x64 JNI library of the official [SimpleITK 2.4.0 Java package](https://github.com/SimpleITK/SimpleITK/releases/tag/v2.4.0).
