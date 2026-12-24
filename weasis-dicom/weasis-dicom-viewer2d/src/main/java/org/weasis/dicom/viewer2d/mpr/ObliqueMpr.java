@@ -106,7 +106,7 @@ public class ObliqueMpr extends OriginalStack {
   }
 
   public void generate(BuildContext context) {
-    MprController controller = context.getMprContainer().getMprController();
+    MprController controller = context.getHost().getMprController();
     volume.setSkipRectification(context.isSkipRectification());
     controller.setVolume(volume);
 
@@ -120,7 +120,9 @@ public class ObliqueMpr extends OriginalStack {
     // Build SEG overlays asynchronously AFTER the three MPR views have been populated, so the
     // user sees the MPR images immediately. Segmentation overlays will appear as soon as the
     // resampled SegmentationVolumes are ready.
-    controller.buildSegElementsAsync(context.getMprContainer());
+    // SEG overlays are only built where a container shows them
+    controller.buildSegElementsAsync(
+        context.getHost() instanceof MprContainer container ? container : null);
   }
 
   private class CreateSeriesTask extends RecursiveAction {
@@ -161,9 +163,12 @@ public class ObliqueMpr extends OriginalStack {
     DataExplorerModel model = (DataExplorerModel) this.series.getTagValue(TagW.ExplorerModel);
     series.setTag(TagW.ExplorerModel, model);
 
-    MprContainer mprContainer = context.getMprContainer();
-    MprController controller = mprContainer.getMprController();
-    MprView mprView = mprContainer.getMprView(orientation);
+    MprHost host = context.getHost();
+    MprView mprView = host.getMprView(orientation);
+    if (mprView == null) {
+      return;
+    }
+    MprController controller = host.getMprController();
     MprAxis axis = controller.getMprAxis(orientation);
     axis.setMprView(mprView);
     axis.setRawIO(buildRawIO(series, axis));

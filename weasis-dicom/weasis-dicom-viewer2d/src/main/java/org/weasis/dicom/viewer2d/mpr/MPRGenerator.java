@@ -22,7 +22,7 @@ import org.weasis.dicom.viewer2d.mpr.MprView.Plane;
 
 public class MPRGenerator {
 
-  public static void createMissingSeries(MprContainer mprContainer, final MprView view) {
+  public static void createMissingSeries(MprHost host, final MprView view) {
     MediaSeries<DicomImageElement> series = view.getSeries();
     if (series == null) throw new IllegalStateException("No series");
 
@@ -34,7 +34,7 @@ public class MPRGenerator {
     if (stack.getWidth() == 0 || stack.getHeight() == 0)
       throw new IllegalStateException("No image");
 
-    BuildContext context = new BuildContext(mprContainer, view);
+    BuildContext context = new BuildContext(host, view);
     try {
       if (stack.isNonParallelSlices()) {
         confirmMessage(context, Messages.getString("SeriesBuilder.orientation_varying"));

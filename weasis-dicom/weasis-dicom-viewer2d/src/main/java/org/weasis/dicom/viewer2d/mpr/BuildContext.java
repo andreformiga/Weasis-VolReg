@@ -10,12 +10,12 @@
 package org.weasis.dicom.viewer2d.mpr;
 
 public class BuildContext {
-  private final MprContainer mprContainer;
+  private final MprHost host;
   private final MprView mainView;
   private boolean skipRectification = false;
 
-  public BuildContext(MprContainer mprContainer, MprView mainView) {
-    this.mprContainer = mprContainer;
+  public BuildContext(MprHost host, MprView mainView) {
+    this.host = host;
     this.mainView = mainView;
   }
 
@@ -31,7 +31,7 @@ public class BuildContext {
     return mainView;
   }
 
-  public MprContainer getMprContainer() {
-    return mprContainer;
+  public MprHost getHost() {
+    return host;
   }
 }

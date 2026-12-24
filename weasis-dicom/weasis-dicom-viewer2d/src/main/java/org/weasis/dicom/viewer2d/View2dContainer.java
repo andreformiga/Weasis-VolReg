@@ -279,7 +279,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           InsertableUtil.getCName(MprToolBar.class),
           key,
           true)) {
-        toolBars.add(new MprToolBar(evtMg, 46));
+        toolBars.add(new MprToolBar(EventManager.getInstance(), 46));
       }
       if (InsertableUtil.getBooleanProperty(
           preferences,

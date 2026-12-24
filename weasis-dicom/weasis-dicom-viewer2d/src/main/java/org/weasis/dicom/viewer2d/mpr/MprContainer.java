@@ -83,7 +83,7 @@ import org.weasis.dicom.viewer2d.mpr.cmpr.CurvedMprBuilder;
 import org.weasis.dicom.viewer2d.mpr.cmpr.CurvedMprView;
 
 public class MprContainer extends DicomViewerPlugin
-    implements PropertyChangeListener, VolumeProvider {
+    implements PropertyChangeListener, VolumeProvider, MprHost {
   private static final Logger LOGGER = LoggerFactory.getLogger(MprContainer.class);
 
   static SynchView defaultMpr;
