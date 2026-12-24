@@ -25,7 +25,20 @@ public class RegistrationToolBarFactory implements InsertableFactory {
 
   @Override
   public Insertable createInstance(Hashtable<String, Object> properties) {
-    return new RegistrationToolBar(65);
+    return new RegistrationToolBar(
+        65,
+        text -> {
+          RegistrationTool tool = RegistrationTool.getInstance();
+          if (tool != null) {
+            tool.showStatus(text);
+          }
+        },
+        (fixed, moving) -> {
+          RegistrationTool tool = RegistrationTool.getInstance();
+          if (tool != null) {
+            tool.registerPair(fixed, moving);
+          }
+        });
   }
 
   @Override
