@@ -34,6 +34,7 @@ import org.weasis.dicom.viewer2d.EventManager;
 import org.weasis.dicom.viewer2d.View2d;
 import org.weasis.dicom.viewer2d.View2dContainer;
 import org.weasis.dicom.viewer2d.mpr.MprView;
+import org.weasis.dicom.viewer2d.mpr.RegisteredMpr;
 import org.weasis.dicom.viewer2d.mpr.Volume;
 import org.weasis.opencv.op.lut.ByteLut;
 import org.weasis.opencv.op.lut.colormap.ColorMap;
@@ -285,6 +286,7 @@ public final class FusionController {
                       fixedView.getImageLayer().updateDisplayOperations();
                       movingView.setSeries(reconstruction, first);
                       manager.updateComponentsListener(container.getSelectedViewCanvas());
+                      RegisteredMpr.open(manager, container, fixedView, movingView);
                     }));
   }
 

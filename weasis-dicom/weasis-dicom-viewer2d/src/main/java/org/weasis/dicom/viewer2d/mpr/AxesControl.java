@@ -306,4 +306,16 @@ public class AxesControl {
     }
     return forward;
   }
+
+  /**
+   * Takes the center, rotation and per-plane offsets of another control, whose volume must share
+   * the same grid. The caller refreshes the views.
+   */
+  void copyStateFrom(AxesControl other) {
+    for (Plane plane : Plane.values()) {
+      canvasRotationOffset.put(plane, other.getRotationOffset(plane));
+    }
+    center = other.getCenter();
+    setGlobalRotation(other.globalRotation);
+  }
 }
