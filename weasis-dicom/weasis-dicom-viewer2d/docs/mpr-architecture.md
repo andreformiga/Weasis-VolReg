@@ -189,4 +189,4 @@ A volume without patient geometry (stacked, not rectified) keeps the previous be
 `InPlaceMpr` reconstructs a series as one MPR plane in the cell of the 2D viewer, instead of opening the three-plane `MprContainer`.
 It replaces the cell through `ImageViewerPlugin.replaceView` with an `MprView` that owns its own `MprController`, and builds the volume through the `MprHost` interface, which both `MprContainer` and the in-place host implement.
 A host without a view for a plane gets no series for it, so only the acquisition plane of the series is built.
-Turning the free rotation off puts the plain 2D view of the series back.
+Turning the free rotation off keeps the tilted plane; a separate button puts the plain 2D view of the series back.

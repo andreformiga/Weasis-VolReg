@@ -9,6 +9,7 @@
  */
 package org.weasis.dicom.viewer2d.mpr;
 
+import javax.swing.JButton;
 import javax.swing.JToggleButton;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
@@ -30,6 +31,7 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
 
   private final EventManager eventManager;
   private final JToggleButton freeRotation = new JToggleButton();
+  private final JButton backToSeries = new JButton();
 
   public MprToolBar(EventManager eventManager, int index) {
     super(Messages.getString("MprToolBar.title"), index);
@@ -42,6 +44,12 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     freeRotation.addActionListener(_ -> applyToSelectedView());
     freeRotation.setEnabled(false);
     add(freeRotation);
+    backToSeries.setIcon(ResourceUtil.getToolBarIcon(ActionIcon.RESET));
+    backToSeries.setToolTipText(Messages.getString("MprToolBar.back.tip"));
+    backToSeries.getAccessibleContext().setAccessibleName(Messages.getString("MprToolBar.back"));
+    backToSeries.addActionListener(_ -> backToSeries());
+    backToSeries.setEnabled(false);
+    add(backToSeries);
     eventManager.addSeriesViewerListener(this);
   }
 
@@ -50,10 +58,8 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     ImageViewerPlugin<DicomImageElement> container = eventManager.getSelectedView2dContainer();
     boolean on = freeRotation.isSelected();
     if (view instanceof MprView mprView) {
+      // Turning the tool off keeps the tilted plane, to scroll, window or measure on it
       mprView.getMprController().setFreeRotation(on);
-      if (!on && !(container instanceof MprContainer)) {
-        InPlaceMpr.close(eventManager, container, mprView);
-      }
     } else if (on && container != null && InPlaceMpr.canOpen(view)) {
       InPlaceMpr.open(
           eventManager,
@@ -68,10 +74,23 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     }
   }
 
+  private void backToSeries() {
+    ViewCanvas<DicomImageElement> view = eventManager.getSelectedViewPane();
+    ImageViewerPlugin<DicomImageElement> container = eventManager.getSelectedView2dContainer();
+    if (view instanceof MprView mprView && isInPlace(mprView, container)) {
+      InPlaceMpr.close(eventManager, container, mprView);
+    }
+  }
+
+  private static boolean isInPlace(MprView view, ImageViewerPlugin<DicomImageElement> container) {
+    return view != null && container != null && !(container instanceof MprContainer);
+  }
+
   private void refresh() {
     ViewCanvas<DicomImageElement> view = eventManager.getSelectedViewPane();
     MprView mprView = view instanceof MprView v ? v : null;
     freeRotation.setEnabled(mprView != null || InPlaceMpr.canOpen(view));
+    backToSeries.setEnabled(isInPlace(mprView, eventManager.getSelectedView2dContainer()));
     freeRotation.setSelected(mprView != null && mprView.getMprController().isFreeRotation());
   }
 
