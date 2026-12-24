@@ -273,4 +273,37 @@ public class AxesControl {
     globalRotation.mul(q);
     setRotationOffset(plane, angleRadians);
   }
+
+  /**
+   * Tilts the slice planes around the in-plane axes of the given view: {@code aboutY} turns around
+   * the vertical axis of the display (horizontal drag), {@code aboutX} around the horizontal one.
+   * The crosshair center does not move.
+   */
+  public void tiltAroundViewAxes(Plane plane, double aboutY, double aboutX) {
+    setGlobalRotation(
+        tilt(globalRotation, getDisplayToTexture(getViewRotation(plane), plane), aboutY, aboutX));
+  }
+
+  /** The global rotation turned by the given angles around the display axes of a view. */
+  static Quaterniond tilt(
+      Quaterniond global, Matrix3d displayToTexture, double aboutY, double aboutX) {
+    // A mirrored frame (coronal) reverses the sense of a rotation expressed in texture space
+    double handedness = Math.signum(displayToTexture.determinant());
+    Vector3d axisX = displayToTexture.transform(new Vector3d(1.0, 0.0, 0.0)).normalize();
+    Vector3d axisY = displayToTexture.transform(new Vector3d(0.0, 1.0, 0.0)).normalize();
+    return new Quaterniond()
+        .fromAxisAngleRad(axisX, handedness * aboutX)
+        .mul(new Quaterniond().fromAxisAngleRad(axisY, handedness * aboutY))
+        .mul(global);
+  }
+
+  /** The linear part of the display to texture mapping of a plane (see applyRotationMatrix). */
+  static Matrix3d getDisplayToTexture(Quaterniond viewRotation, Plane plane) {
+    Matrix3d forward = new Matrix3d().set(viewRotation);
+    forward.mul(new Matrix3d().set(getRotationForSlice(plane)));
+    if (plane == Plane.CORONAL) {
+      forward.mul(new Matrix3d().scaling(1.0, -1.0, 1.0));
+    }
+    return forward;
+  }
 }
