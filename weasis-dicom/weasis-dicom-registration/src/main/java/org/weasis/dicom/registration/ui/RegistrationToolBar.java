@@ -14,6 +14,8 @@ import java.awt.Component;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
 import java.awt.event.MouseEvent;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import javax.swing.JToggleButton;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.util.ResourceUtil;
@@ -36,10 +38,16 @@ public class RegistrationToolBar extends WtoolBar {
       new JToggleButton(ResourceUtil.getToolBarIcon(ActionIcon.SYNCH));
   private final AWTEventListener clickListener = this::onAwtEvent;
 
+  private final Consumer<String> status;
+  private final BiConsumer<DicomSeries, DicomSeries> registrar;
+
   private DicomSeries fixed;
 
-  public RegistrationToolBar(int index) {
+  public RegistrationToolBar(
+      int index, Consumer<String> status, BiConsumer<DicomSeries, DicomSeries> registrar) {
     super(Messages.getString("tool.title"), index);
+    this.status = status;
+    this.registrar = registrar;
     pickButton.setToolTipText(Messages.getString("pick.tooltip"));
     pickButton.addActionListener(
         e -> {
@@ -70,7 +78,14 @@ public class RegistrationToolBar extends WtoolBar {
     @SuppressWarnings("unchecked")
     var view = (ViewCanvas<DicomImageElement>) canvas;
     MediaSeries<DicomImageElement> source = FusionController.resolveSourceSeries(view);
-    if (!(source instanceof DicomSeries series)) {
+    if (source instanceof DicomSeries series) {
+      pick(series);
+    }
+  }
+
+  /** Takes the series of a clicked view as the fixed one, then as the one to register. */
+  void pick(DicomSeries series) {
+    if (!pickButton.isSelected()) {
       return;
     }
     if (fixed == null) {
@@ -96,10 +111,7 @@ public class RegistrationToolBar extends WtoolBar {
     }
     DicomSeries fixedSeries = fixed;
     setPicking(false);
-    RegistrationTool tool = RegistrationTool.getInstance();
-    if (tool != null) {
-      tool.registerPair(fixedSeries, series);
-    }
+    registrar.accept(fixedSeries, series);
   }
 
   private static Component viewOf(Component component) {
@@ -110,10 +122,7 @@ public class RegistrationToolBar extends WtoolBar {
     return c;
   }
 
-  private static void report(String text) {
-    RegistrationTool tool = RegistrationTool.getInstance();
-    if (tool != null) {
-      tool.showStatus(text);
-    }
+  private void report(String text) {
+    status.accept(text);
   }
 }
