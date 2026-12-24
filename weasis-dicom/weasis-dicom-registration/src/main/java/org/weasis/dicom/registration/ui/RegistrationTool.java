@@ -13,6 +13,7 @@ import bibliothek.gui.dock.common.CLocation;
 import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
 import java.awt.event.HierarchyEvent;
+import java.util.Locale;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
@@ -45,6 +46,7 @@ import org.weasis.dicom.registration.api.VolumeRegistrationService;
 import org.weasis.dicom.viewer2d.EventManager;
 import org.weasis.dicom.viewer2d.fusion.FusionCompatibility;
 import org.weasis.dicom.viewer2d.fusion.FusionController;
+import org.weasis.dicom.viewer2d.fusion.RegisteredOverlayColor;
 
 /**
  * Dockable side panel of the 2D and MPR viewers. Runs the 3D rigid registration in the background,
@@ -83,6 +85,8 @@ public class RegistrationTool extends PluginTool {
   private final JButton resetBtn = new JButton(Messages.getString("reset"));
   private final JToggleButton overlayBtn = new JToggleButton(Messages.getString("overlay"));
   private final JToggleButton checkerboardBtn = new JToggleButton(Messages.getString("checkerboard"));
+  private final JComboBox<RegisteredOverlayColor> overlayColorCombo =
+      new JComboBox<>(RegisteredOverlayColor.values());
 
   /** Keeps the pair chosen on the toolbar when the panel is shown, until Refresh series. */
   private boolean pairFromToolbar;
@@ -176,6 +180,28 @@ public class RegistrationTool extends PluginTool {
     add(resetBtn, "growx, wmin 0, sg b");
     add(overlayBtn, "split 2, span 2, growx, wmin 0, sg c");
     add(checkerboardBtn, "growx, wmin 0, sg c");
+    add(new JLabel(Messages.getString("overlay.color")));
+    add(overlayColorCombo, "wmin 0");
+    overlayColorCombo.setToolTipText(Messages.getString("overlay.color.tip"));
+    overlayColorCombo.setSelectedItem(FusionController.registeredOverlayColor());
+    overlayColorCombo.setRenderer(
+        new DefaultListCellRenderer() {
+          @Override
+          public Component getListCellRendererComponent(
+              JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            if (value instanceof RegisteredOverlayColor color) {
+              setText(Messages.getString("overlay.color." + color.name().toLowerCase(Locale.ROOT)));
+            }
+            return this;
+          }
+        });
+    overlayColorCombo.addActionListener(
+        e -> {
+          if (overlayColorCombo.getSelectedItem() instanceof RegisteredOverlayColor color) {
+            FusionController.setRegisteredOverlayColor(color);
+          }
+        });
 
     refreshSeriesBtn.addActionListener(
         e -> {

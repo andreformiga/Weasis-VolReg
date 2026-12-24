@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiExecutor;
+import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.image.OpManager;
 import org.weasis.core.api.image.WindowOp;
 import org.weasis.core.api.media.data.MediaSeries;
@@ -47,6 +48,10 @@ import org.weasis.opencv.op.lut.colormap.ColorMap;
  * EDT, and list the study series compatible with the displayed base series.
  */
 public final class FusionController {
+
+  private static final String CT = "CT"; // NON-NLS
+
+  private static final String OVERLAY_COLOR_KEY = "volreg.overlay.color"; // NON-NLS
   private static final Logger LOGGER = LoggerFactory.getLogger(FusionController.class);
 
   private static final Set<MediaSeries<DicomImageElement>> buildingVolumes =
@@ -195,6 +200,29 @@ public final class FusionController {
                 checkerboardTilesAcross));
   }
 
+  /** The color of the registered series in the overlay and the checkerboard, kept between runs. */
+  public static RegisteredOverlayColor registeredOverlayColor() {
+    return RegisteredOverlayColor.of(
+        GuiUtils.getUICore().getLocalPersistence().getProperty(OVERLAY_COLOR_KEY));
+  }
+
+  /** Changes the color of the registered series, also on an overlay already shown. */
+  public static void setRegisteredOverlayColor(RegisteredOverlayColor color) {
+    GuiUtils.getUICore().getLocalPersistence().setProperty(OVERLAY_COLOR_KEY, color.name());
+    GuiExecutor.execute(
+        () -> {
+          for (ViewCanvas<DicomImageElement> view : containerViews()) {
+            OpManager disOp = view.getDisplayOpManager();
+            if (isOverlayShown(view, null)
+                && disOp.getParamValue(FusionOp.OP_NAME, FusionOp.P_REGISTERED_COLOR).isPresent()) {
+              disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_REGISTERED_COLOR, color);
+              clearCache(disOp);
+              view.getImageLayer().updateDisplayOperations();
+            }
+          }
+        });
+  }
+
   /** Switches the registered overlay or checkerboard off, back to the side-by-side comparison. */
   public static void hideRegisteredOverlay(MediaSeries<DicomImageElement> baseSeries) {
     GuiExecutor.execute(
@@ -247,11 +275,19 @@ public final class FusionController {
     FusionWindow provisional = provisionalWindow(overlaySeries);
     for (ViewCanvas<DicomImageElement> view : views) {
       OpManager disOp = view.getDisplayOpManager();
+      // Intensities compare between two CT series only; other pairs keep the window of their own.
+      boolean followFixedWindow =
+          CT.equals(baseModality(view)) && CT.equals(modalityOf(overlaySeries));
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_SERIES, overlaySeries);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_VOLUME, null);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_WINDOW, provisional);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_TRANSFORM, matrix.clone());
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_CHECKERBOARD_TILE, checkerboardTilesAcross);
+      disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_REGISTERED_COLOR, registeredOverlayColor());
+      disOp.setParamValue(
+          FusionOp.OP_NAME,
+          FusionOp.P_WINDOW_SOURCE,
+          followFixedWindow ? disOp.getNode(WindowOp.OP_NAME).orElse(null) : null);
       disOp.setParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_ENABLED, Boolean.TRUE);
       clearCache(disOp);
       view.getImageLayer().updateDisplayOperations();
