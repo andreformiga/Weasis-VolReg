@@ -34,6 +34,7 @@ import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.TagD;
 import org.weasis.dicom.codec.utils.DicomMediaUtils;
 import org.weasis.dicom.explorer.DicomModel;
+import org.weasis.dicom.viewer2d.fusion.RegisteredResliceSeries;
 import org.weasis.dicom.viewer2d.mip.SeriesBuilder;
 import org.weasis.dicom.viewer2d.mpr.MprView.Plane;
 
@@ -211,6 +212,10 @@ public class ObliqueMpr extends OriginalStack {
             Tag.PixelPaddingRangeLimit,
             Tag.PixelSpacingCalibrationDescription);
     rawIO.copyTags(tagList2, img, false);
+    if (volume.stack.getSeries() instanceof RegisteredResliceSeries) {
+      // The reconstruction of a registered pair opens with the window chosen for it
+      rawIO.copyTags(TagD.getTagFromIDs(Tag.WindowCenter, Tag.WindowWidth), img, false);
+    }
     return rawIO;
   }
 
