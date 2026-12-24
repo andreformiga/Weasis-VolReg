@@ -32,7 +32,7 @@ import org.weasis.opencv.data.FileRawImage;
 import org.weasis.opencv.data.PlanarImage;
 
 /** A session-local series of moving-volume slices sampled on the fixed acquisition grid. */
-final class RegisteredResliceSeries extends DicomSeries {
+public final class RegisteredResliceSeries extends DicomSeries {
   private final MediaSeries<DicomImageElement> fixed;
   private final MediaSeries<DicomImageElement> moving;
 
@@ -108,10 +108,9 @@ final class RegisteredResliceSeries extends DicomSeries {
    */
   private static void setWindow(
       Attributes header, DicomImageElement reference, Volume<?, ?> volume, double[] window) {
-    Double width =
-        window == null ? TagD.getTagValue(reference, Tag.WindowWidth, Double.class) : window[0];
-    Double center =
-        window == null ? TagD.getTagValue(reference, Tag.WindowCenter, Double.class) : window[1];
+    Attributes own = reference.getMediaReader().getDicomObject();
+    Double width = window == null ? firstValue(own, Tag.WindowWidth) : window[0];
+    Double center = window == null ? firstValue(own, Tag.WindowCenter) : window[1];
     if (width != null && center != null && width > 0) {
       header.setDouble(Tag.WindowCenter, VR.DS, center);
       header.setDouble(Tag.WindowWidth, VR.DS, width);
@@ -123,6 +122,11 @@ final class RegisteredResliceSeries extends DicomSeries {
       header.setDouble(Tag.WindowCenter, VR.DS, (min + max) * 0.5);
       header.setDouble(Tag.WindowWidth, VR.DS, Math.max(1.0, max - min));
     }
+  }
+
+  private static Double firstValue(Attributes dicom, int tag) {
+    double[] values = dicom == null ? null : dicom.getDoubles(tag);
+    return values == null || values.length == 0 ? null : values[0];
   }
 
   /** Air for a CT, else the lowest value up to zero, so that the fill is dark. */

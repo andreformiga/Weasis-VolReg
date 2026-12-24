@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.image.OpManager;
+import org.weasis.core.api.image.WindowOp;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.MediaSeriesGroup;
 import org.weasis.core.api.media.data.MediaSeriesGroupNode;
@@ -344,9 +345,11 @@ public final class FusionController {
     if (!"CT".equals(modalityOf(fixed)) || !"CT".equals(modalityOf(moving))) { // NON-NLS
       return null;
     }
-    return fixedView.getActionValue(ActionW.WINDOW.cmd()) instanceof Number width
-            && fixedView.getActionValue(ActionW.LEVEL.cmd()) instanceof Number level
-        ? new double[] {width.doubleValue(), level.doubleValue()}
+    OpManager disOp = fixedView.getDisplayOpManager();
+    var width = disOp.getParamValue(WindowOp.OP_NAME, ActionW.WINDOW.cmd(), Number.class);
+    var level = disOp.getParamValue(WindowOp.OP_NAME, ActionW.LEVEL.cmd(), Number.class);
+    return width.isPresent() && level.isPresent()
+        ? new double[] {width.get().doubleValue(), level.get().doubleValue()}
         : null;
   }
 
