@@ -10,6 +10,7 @@
 package org.weasis.dicom.registration.ui;
 
 import bibliothek.gui.dock.common.CLocation;
+import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
 import java.awt.event.HierarchyEvent;
 import java.util.List;
@@ -81,6 +82,9 @@ public class RegistrationTool extends PluginTool {
   private final JButton overlayBtn = new JButton(Messages.getString("overlay"));
   private final JButton checkerboardBtn = new JButton(Messages.getString("checkerboard"));
 
+  /** Keeps the pair chosen on the toolbar when the panel is shown, until Refresh series. */
+  private boolean pairFromToolbar;
+
   private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
   public RegistrationTool(VolumeRegistrationService registrationService) {
@@ -105,6 +109,8 @@ public class RegistrationTool extends PluginTool {
     showDockable();
     SwingUtilities.invokeLater(
         () -> {
+          getDockable().setExtendedMode(ExtendedMode.NORMALIZED);
+          pairFromToolbar = true;
           fixedCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {fixed}));
           movingCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {moving}));
           startRegistration(fixed, moving);
@@ -169,13 +175,19 @@ public class RegistrationTool extends PluginTool {
     add(overlayBtn, "split 2, span 2, growx, wmin 0, sg c");
     add(checkerboardBtn, "growx, wmin 0, sg c");
 
-    refreshSeriesBtn.addActionListener(e -> reloadAvailableSeries());
+    refreshSeriesBtn.addActionListener(
+        e -> {
+          pairFromToolbar = false;
+          reloadAvailableSeries();
+        });
     runBtn.addActionListener(e -> startRegistrationWorker());
     cancelBtn.addActionListener(e -> cancelFlag.set(true));
     resetBtn.addActionListener(e -> resetRegistration());
     addHierarchyListener(
         e -> {
-          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0
+              && isShowing()
+              && !pairFromToolbar) {
             reloadAvailableSeries();
           }
         });
