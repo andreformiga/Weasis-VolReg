@@ -436,10 +436,16 @@ jobs:
 
           # Short launch: the app must create its data under portable-data and load the module.
           $proc = Start-Process -FilePath $exe -PassThru -WorkingDirectory $root.FullName
-          Start-Sleep -Seconds 75
-          Write-Host "Launcher still running: $(-not $proc.HasExited)"
           $data = Join-Path $root.FullName "portable-data"
-          Get-ChildItem $data -Recurse -File | Select-Object -First 60 | ForEach-Object { Write-Host $_.FullName }
+          $cache = Join-Path $data ".weasis"
+          # Bundles are installed progressively: wait up to 4 minutes for the registration one.
+          for ($i = 0; $i -lt 48; $i++) {
+            Start-Sleep -Seconds 5
+            if (Get-ChildItem $cache -Recurse -Filter "revision.location" -ErrorAction SilentlyContinue | Select-String -Pattern "weasis-dicom-registration" -List) { break }
+          }
+          Write-Host "Launcher still running: $(-not $proc.HasExited)"
+          Write-Host "Installed bundles (revision.location):"
+          Get-ChildItem $cache -Recurse -Filter "revision.location" | ForEach-Object { Write-Host (Get-Content $_.FullName -Raw) }
           Get-ChildItem $data -Recurse -Filter "*.log" | ForEach-Object {
             Write-Host "=== $($_.FullName)"
             Get-Content $_.FullName -Tail 40
@@ -450,7 +456,6 @@ jobs:
           if (-not (Test-Path (Join-Path $data ".weasis"))) { throw "portable-data/.weasis was not created by the launch" }
           # The cache keeps each installed bundle with its origin in revision.location and its
           # native libraries next to it: both must show the registration module.
-          $cache = Join-Path $data ".weasis"
           $inst = Get-ChildItem $cache -Recurse -Filter "revision.location" | Select-String -Pattern "weasis-dicom-registration" -List
           if (-not $inst) { throw "The registration bundle was not installed in the bundle cache" }
           Write-Host "Registration bundle installed: $($inst.Path -join ', ')"
