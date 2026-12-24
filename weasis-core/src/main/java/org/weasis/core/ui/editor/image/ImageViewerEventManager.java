@@ -666,7 +666,10 @@ public abstract class ImageViewerEventManager<E extends ImageElement> implements
       ViewerToolBar<E> toolBar = view.getViewerToolBar();
       if (toolBar != null) {
         MouseActions mActions = getMouseActions();
-        if (!command.equals(mActions.getAction(MouseActions.T_LEFT))) {
+        if (command.equals(mActions.getAction(MouseActions.T_LEFT))) {
+          // Same action: nothing changes, but the listeners still need to know
+          mActions.setAction(MouseActions.T_LEFT, command);
+        } else {
           mActions.setAction(MouseActions.T_LEFT, command);
           view.setMouseActions(mActions);
           toolBar.changeButtonState(MouseActions.T_LEFT, command);
@@ -984,10 +987,12 @@ public abstract class ImageViewerEventManager<E extends ImageElement> implements
             ImageViewerPlugin<E> view = getSelectedView2dContainer();
             if (view != null) {
               final ViewerToolBar<?> toolBar = view.getViewerToolBar();
-              if (toolBar != null && !toolBar.isCommandActive(cmd)) {
+              if (toolBar != null) {
                 mouseActions.setAction(MouseActions.T_LEFT, cmd);
-                view.setMouseActions(mouseActions);
-                toolBar.changeButtonState(MouseActions.T_LEFT, cmd);
+                if (!toolBar.isCommandActive(cmd)) {
+                  view.setMouseActions(mouseActions);
+                  toolBar.changeButtonState(MouseActions.T_LEFT, cmd);
+                }
               }
             }
             drawAction.get().setSelectedItem(obj);
