@@ -131,6 +131,42 @@ public final class FusionVolumeResampler {
     return out;
   }
 
+  /**
+   * Same as {@link #resampleToGray}, with a second channel that is 255 where the point lies inside
+   * the volume and 0 outside, so the area the series does not cover can stay transparent.
+   */
+  public static PlanarImage resampleToGrayWithCoverage(
+      Volume<?, ?> volume,
+      GeometryOfSlice plane,
+      int width,
+      int height,
+      double min,
+      double max,
+      double[] fixedToMovingLps4x4) {
+    PlaneVectors p = PlaneVectors.of(volume, plane, width, height, fixedToMovingLps4x4);
+    if (p == null) {
+      return null;
+    }
+    double range = max - min;
+    double scale = 255.0 / (range <= 0 ? 1.0 : range);
+    byte[] data = new byte[width * height * 2];
+    resample(
+        volume,
+        p,
+        width,
+        height,
+        (i, vx, vy, vz) -> {
+          double v = volume.getInterpolatedDouble(vx, vy, vz, 0);
+          if (!Double.isNaN(v)) {
+            data[2 * i] = (byte) Math.clamp(Math.round((v - min) * scale), 0, 255);
+            data[2 * i + 1] = (byte) 255;
+          }
+        });
+    ImageCV out = new ImageCV(height, width, CvType.CV_8UC2);
+    out.put(0, 0, data);
+    return out;
+  }
+
   /** Reconstructs modality values on the fixed slice grid with trilinear interpolation. */
   static PlanarImage resampleRegisteredValues(
       Volume<?, ?> volume, GeometryOfSlice plane, int width, int height, double[] matrix) {

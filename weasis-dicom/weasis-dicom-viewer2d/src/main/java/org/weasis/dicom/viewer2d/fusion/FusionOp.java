@@ -26,7 +26,9 @@ import org.opencv.imgproc.Imgproc;
 import org.weasis.core.api.image.AbstractOp;
 import org.weasis.core.api.image.ImageOpEvent;
 import org.weasis.core.api.image.ImageOpEvent.OpEvent;
+import org.weasis.core.api.image.WindowOp;
 import org.weasis.core.api.image.util.MeasurableLayer;
+import org.weasis.core.api.image.util.WindLevelParameters;
 import org.weasis.core.api.media.data.ImageElement;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.MediaSeries.MEDIA_POSITION;
@@ -110,6 +112,15 @@ public class FusionOp extends AbstractOp {
   /** Optional 4x4 row-major LPS matrix (Fixed -> Moving) computed by 3D registration. */
   public static final String P_FUSION_TRANSFORM = "fusion.transform.lps4x4";
 
+  /** Color of a registered overlay ({@link RegisteredOverlayColor}), absent for plain fusion. */
+  public static final String P_REGISTERED_COLOR = "fusion.registered.color";
+
+  /**
+   * The {@link WindowOp} of the fixed view: when set, a registered overlay uses the window the
+   * fixed series is displayed with, so both series have the same gray levels.
+   */
+  public static final String P_WINDOW_SOURCE = "fusion.window.source";
+
   /** Default {@link #P_OPACITY_BASE}: the anatomy is shown untouched where the overlay is cold. */
   public static final double DEFAULT_BASE_OPACITY = 1.0;
 
@@ -137,6 +148,8 @@ public class FusionOp extends AbstractOp {
   private static final byte[][] GRAY_LUT = buildGrayLut();
 
   private static final int VOLUME_OVERLAY_CACHE_SIZE = 8;
+
+  private transient RegisteredKey registeredKey;
 
   /**
    * Slice-path cache keyed by the matched PET slice (strongly held by the series). Color is baked
@@ -188,6 +201,8 @@ public class FusionOp extends AbstractOp {
       setParam(P_FUSION_WINDOW, null);
       setParam(P_FUSION_TRANSFORM, null);
       setParam(P_CHECKERBOARD_TILE, null);
+      setParam(P_REGISTERED_COLOR, null);
+      setParam(P_WINDOW_SOURCE, null);
       clearCache();
     } else if (OpEvent.SERIES_CHANGE.equals(type)) {
       setParam(P_BASE_IMAGE, null);
@@ -202,6 +217,8 @@ public class FusionOp extends AbstractOp {
         setParam(P_FUSION_WINDOW, null);
         setParam(P_FUSION_TRANSFORM, null);
         setParam(P_CHECKERBOARD_TILE, null);
+        setParam(P_REGISTERED_COLOR, null);
+        setParam(P_WINDOW_SOURCE, null);
       }
     }
   }
@@ -280,6 +297,11 @@ public class FusionOp extends AbstractOp {
     if (plane == null) {
       return null;
     }
+    double[] lpsTransform = getParam(P_FUSION_TRANSFORM, double[].class);
+    if (lpsTransform != null
+        && params.get(P_REGISTERED_COLOR) instanceof RegisteredOverlayColor c) {
+      return getRegisteredOverlay(volume, plane, overlaySeries, baseSource, lpsTransform, c);
+    }
     PlanarImage cached = volumeOverlayCache.get(plane);
     if (cached != null) {
       return cached;
@@ -288,7 +310,6 @@ public class FusionOp extends AbstractOp {
     if (window == null) {
       return null;
     }
-    double[] lpsTransform = getParam(P_FUSION_TRANSFORM, double[].class);
     PlanarImage overlayGray =
         FusionVolumeResampler.resampleToGray(
             volume,
@@ -305,6 +326,102 @@ public class FusionOp extends AbstractOp {
     volumeOverlayCache.put(plane, overlay);
     return overlay;
   }
+
+  /**
+   * Registered series on the fixed plane: the gray levels follow the window of the fixed series
+   * when it has one (two CT), the color is the chosen one, and only the area outside the volume is
+   * transparent.
+   */
+  private PlanarImage getRegisteredOverlay(
+      Volume<?, ?> volume,
+      GeometryOfSlice plane,
+      MediaSeries<DicomImageElement> overlaySeries,
+      PlanarImage baseSource,
+      double[] lpsTransform,
+      RegisteredOverlayColor color) {
+    FusionWindow window = fixedWindow().orElseGet(() -> resolveWindow(overlaySeries));
+    if (window == null) {
+      return null;
+    }
+    var key = new RegisteredKey(window.min(), window.max(), color, fixedInverse());
+    if (!key.equals(registeredKey)) {
+      volumeOverlayCache.clear();
+      registeredKey = key;
+    }
+    PlanarImage cached = volumeOverlayCache.get(plane);
+    if (cached != null) {
+      return cached;
+    }
+    PlanarImage grayAndCoverage =
+        FusionVolumeResampler.resampleToGrayWithCoverage(
+            volume,
+            plane,
+            baseSource.width(),
+            baseSource.height(),
+            window.min(),
+            window.max(),
+            lpsTransform);
+    if (grayAndCoverage == null) {
+      return null;
+    }
+    PlanarImage overlay = colorizeRegistered(grayAndCoverage, color, key.inverse());
+    volumeOverlayCache.put(plane, overlay);
+    return overlay;
+  }
+
+  /** The gray levels and coverage turned into the ABGR overlay of a registered series. */
+  private static PlanarImage colorizeRegistered(
+      PlanarImage grayAndCoverage, RegisteredOverlayColor color, boolean inverse) {
+    Mat src = grayAndCoverage.toMat();
+    List<Mat> channels = new java.util.ArrayList<>(2);
+    Core.split(src, channels);
+    Mat gray = channels.get(0);
+    if (inverse) {
+      Core.bitwise_not(gray, gray);
+    }
+    byte[][] tables = color.lookupTables();
+    List<Mat> abgr = new java.util.ArrayList<>(4);
+    abgr.add(channels.get(1));
+    for (int channel = 0; channel < 3; channel++) {
+      Mat table = new Mat(1, LUT_SIZE, CvType.CV_8UC1);
+      table.put(0, 0, tables[channel]);
+      Mat mapped = new Mat();
+      Core.LUT(gray, table, mapped);
+      table.release();
+      abgr.add(mapped);
+    }
+    ImageCV dst = new ImageCV();
+    Core.merge(abgr, dst);
+    channels.forEach(Mat::release);
+    abgr.stream().skip(1).forEach(Mat::release);
+    return dst;
+  }
+
+  /**
+   * The window of the fixed view in real values, empty when it is not followed or not known.
+   * Because the window moves the gray levels, a change recomputes the overlay.
+   */
+  private Optional<FusionWindow> fixedWindow() {
+    if (!(params.get(P_WINDOW_SOURCE) instanceof WindowOp windowOp)) {
+      return Optional.empty();
+    }
+    WindLevelParameters wl = windowOp.getWindLevelParameters();
+    if (wl == null || !(wl.getWindow() > 0.0)) {
+      return Optional.empty();
+    }
+    double half = wl.getWindow() / 2.0;
+    return Optional.of(new FusionWindow(wl.getLevel() - half, wl.getLevel() + half, 1.0, null));
+  }
+
+  /** The fixed view shows an inverted (MONOCHROME1 or inverse LUT) gray scale. */
+  private boolean fixedInverse() {
+    return params.get(P_WINDOW_SOURCE) instanceof WindowOp windowOp
+        && windowOp.getWindLevelParameters() instanceof WindLevelParameters wl
+        && wl.isInverseLut();
+  }
+
+  private record RegisteredKey(
+      double min, double max, RegisteredOverlayColor color, boolean inverse) {}
 
   /** Fallback path: nearest native PET slice, colorised and 2D-affine aligned to the CT grid. */
   private PlanarImage getSliceOverlay(
@@ -638,7 +755,9 @@ public class FusionOp extends AbstractOp {
     Boolean enabled = getParam(P_FUSION_ENABLED, Boolean.class);
     if (enabled == null
         || !enabled
-        || !(params.get(P_FUSION_SERIES) instanceof MediaSeries<?> overlaySeries)) {
+        || !(params.get(P_FUSION_SERIES) instanceof MediaSeries<?> overlaySeries)
+        // The colors of a registered series carry no scale: the window is the fixed series one.
+        || params.get(P_REGISTERED_COLOR) != null) {
       return Optional.empty();
     }
     FusionWindow window = resolveWindow((MediaSeries<DicomImageElement>) overlaySeries);
