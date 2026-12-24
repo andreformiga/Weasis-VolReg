@@ -10,25 +10,42 @@
 package org.weasis.core.api.gui.util;
 
 import java.awt.AWTException;
+import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.GraphicsEnvironment;
 import java.awt.MouseInfo;
+import java.awt.Point;
 import java.awt.PointerInfo;
 import java.awt.Robot;
+import java.awt.Toolkit;
+import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.lang.ref.WeakReference;
+import java.util.function.UnaryOperator;
+import javax.swing.JComponent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Keeps the pointer inside a component while a drag adjusts a value: when it reaches an edge it is
- * put back on that edge, so that the pointer never leaves the view while the drag goes on.
+ * Keeps the pointer inside a component while a drag adjusts a value. When the pointer touches an
+ * edge, the real cursor is hidden and put back at the center of the component after every event, so
+ * the drag keeps its full range of movement whatever the position of the view on the screen. The
+ * cursor reappears where it touched the edge when the drag ends.
  */
 public final class CursorLock {
   private static final Logger LOGGER = LoggerFactory.getLogger(CursorLock.class);
 
-  /** Distance in pixels kept between the pointer and the edge of the component. */
+  /** Distance in pixels from the edge of the component at which the lock starts. */
   public static final int MARGIN = 3;
+
+  private static final String LOCK_STATE = "weasis.cursorLock.state";
+
+  private record LockState(Point contact, Cursor previous) {}
 
   private static Robot robot;
   private static boolean unavailable;
+  private static Cursor blankCursor;
+  private static WeakReference<MouseEvent> lastEvent = new WeakReference<>(null);
 
   private CursorLock() {}
 
@@ -43,8 +60,69 @@ public final class CursorLock {
     return position > size - MARGIN ? size - MARGIN - position : 0;
   }
 
-  /** Moves the pointer by the given offset in screen pixels; returns false when it cannot. */
-  public static synchronized boolean movePointer(int dx, int dy) {
+  /**
+   * Keeps the pointer of a drag event inside its component and returns the shift applied to the
+   * pointer position (in component pixels), or (0, 0) when nothing moved. The pointer is moved once
+   * per event, whatever the number of listeners that ask for it.
+   */
+  public static synchronized Point confine(MouseEvent e) {
+    if (!(e.getComponent() instanceof JComponent c)) {
+      return new Point();
+    }
+    var center = new Point(c.getWidth() / 2 - e.getX(), c.getHeight() / 2 - e.getY());
+    if (c.getClientProperty(LOCK_STATE) instanceof LockState) {
+      return moveOnce(e, center);
+    }
+    var edge = new Point(shift(e.getX(), c.getWidth()), shift(e.getY(), c.getHeight()));
+    if (edge.x == 0 && edge.y == 0) {
+      return edge;
+    }
+    var moved = moveOnce(e, center);
+    if (moved.x != 0 || moved.y != 0) {
+      var contact = new Point(e.getXOnScreen() + edge.x, e.getYOnScreen() + edge.y);
+      c.putClientProperty(
+          LOCK_STATE, new LockState(contact, c.isCursorSet() ? c.getCursor() : null));
+      c.setCursor(blankCursor());
+    }
+    return moved;
+  }
+
+  private static Point moveOnce(MouseEvent e, Point shift) {
+    if (shift.x == 0 && shift.y == 0) {
+      return shift;
+    }
+    if (lastEvent.get() == e) {
+      return shift;
+    }
+    if (!move(p -> new Point(p.x + shift.x, p.y + shift.y))) {
+      return new Point();
+    }
+    lastEvent = new WeakReference<>(e);
+    return shift;
+  }
+
+  /** Puts the cursor back where it touched the edge and shows it again once the drag is over. */
+  public static synchronized void release(Component component) {
+    if (component instanceof JComponent c
+        && c.getClientProperty(LOCK_STATE) instanceof LockState state) {
+      c.putClientProperty(LOCK_STATE, null);
+      move(p -> state.contact());
+      c.setCursor(state.previous());
+    }
+  }
+
+  private static Cursor blankCursor() {
+    if (blankCursor == null) {
+      blankCursor =
+          Toolkit.getDefaultToolkit()
+              .createCustomCursor(
+                  new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), new Point(), "blank");
+    }
+    return blankCursor;
+  }
+
+  /** Moves the pointer from its current screen position to the one given; false when it cannot. */
+  private static boolean move(UnaryOperator<Point> target) {
     if (unavailable || GraphicsEnvironment.isHeadless()) {
       return false;
     }
@@ -56,11 +134,11 @@ public final class CursorLock {
       if (robot == null) {
         robot = new Robot();
       }
-      var p = info.getLocation();
-      robot.mouseMove(p.x + dx, p.y + dy);
+      var to = target.apply(info.getLocation());
+      robot.mouseMove(to.x, to.y);
       return true;
     } catch (AWTException | SecurityException e) {
-      LOGGER.warn("Cannot move the pointer, the cursor will not be locked during window/level", e);
+      LOGGER.warn("Cannot move the pointer, the cursor will not be locked during a drag", e);
       unavailable = true;
       return false;
     }
