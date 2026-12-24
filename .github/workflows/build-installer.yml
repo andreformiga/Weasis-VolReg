@@ -30,7 +30,7 @@ jobs:
             [
               {key:"macosx-x86-64",  os:"macos-15-intel", platform:"x64",   wsystem:"macosx",  warc:"x86-64",  jdk:"26"},
               {key:"macosx-aarch64", os:"macos-latest",   platform:"arm64", wsystem:"macosx",  warc:"aarch64", jdk:"27"},
-              {key:"windows-x86-64", os:"windows-latest", platform:"x64",   wsystem:"windows", warc:"x86-64",  jdk:"27"}
+              {key:"windows-x86-64", os:"windows-latest", platform:"x64",   wsystem:"windows", warc:"x86-64",  jdk:"25"}
             ]
             | map(select($sel == "all" or (.key as $k | ($sel | split(",")) | index($k) != null)))
             | map(del(.key))')
