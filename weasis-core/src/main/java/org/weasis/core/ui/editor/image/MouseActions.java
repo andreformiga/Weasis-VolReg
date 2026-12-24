@@ -9,6 +9,7 @@
  */
 package org.weasis.core.ui.editor.image;
 
+import java.awt.GraphicsEnvironment;
 import java.awt.event.InputEvent;
 import org.osgi.service.prefs.Preferences;
 import org.weasis.core.api.gui.util.ActionW;
@@ -26,6 +27,10 @@ public class MouseActions {
   public static final String P_MOUSE_MIDDLE = "mouse_middle"; // NON-NLS
   public static final String P_MOUSE_RIGHT = "mouse_right"; // NON-NLS
   public static final String P_MOUSE_WHEEL = "mouse_wheel"; // NON-NLS
+  public static final String P_DEFAULTS_VERSION = "mouse_defaults"; // NON-NLS
+
+  /** Version of the default button assignment; saved with the preferences. */
+  public static final int DEFAULTS_VERSION = 1;
 
   public static final String T_LEFT = "left"; // NON-NLS
   public static final String T_MIDDLE = "middle"; // NON-NLS
@@ -47,15 +52,14 @@ public class MouseActions {
                 | InputEvent.BUTTON2_DOWN_MASK
                 | InputEvent.BUTTON3_DOWN_MASK
                 | SCROLL_MASK);
-    this.left = preferences.getProperty("weasis.toolbar.mouse.left", ActionW.WINLEVEL.cmd());
-    this.middle = preferences.getProperty("weasis.toolbar.mouse.middle", ActionW.PAN.cmd());
-    this.right = preferences.getProperty("weasis.toolbar.mouse.right", ActionW.CONTEXTMENU.cmd());
+    this.left = preferences.getProperty("weasis.toolbar.mouse.left", ActionW.ZOOM.cmd());
+    this.middle = preferences.getProperty("weasis.toolbar.mouse.middle", ActionW.WINLEVEL.cmd());
+    this.right = preferences.getProperty("weasis.toolbar.mouse.right", ActionW.SCROLL_SERIES.cmd());
     this.wheel = preferences.getProperty("weasis.toolbar.mouse.wheel", ActionW.SCROLL_SERIES.cmd());
 
     applyPreferences(prefs);
 
-    int numberOfButtons = java.awt.MouseInfo.getNumberOfButtons();
-    if (numberOfButtons < 3) {
+    if (!GraphicsEnvironment.isHeadless() && java.awt.MouseInfo.getNumberOfButtons() < 3) {
       // Invalidate middle button click when doesn't exist (OK with genuine Mac mouses)
       this.activeButtons &= ~(1 << 11);
     }
@@ -135,6 +139,10 @@ public class MouseActions {
   public void applyPreferences(Preferences prefs) {
     if (prefs != null) {
       Preferences p = prefs.node(MouseActions.PREFERENCE_NODE);
+      if (isUntouchedFormerDefault(p)) {
+        // Saved by a version that had no choice of its own: move to the current defaults
+        return;
+      }
       left = p.get(P_MOUSE_LEFT, left);
       middle = p.get(P_MOUSE_MIDDLE, middle);
       right = p.get(P_MOUSE_RIGHT, right);
@@ -142,9 +150,20 @@ public class MouseActions {
     }
   }
 
+  /** True when the saved buttons are the former defaults, so the user never changed them. */
+  private static boolean isUntouchedFormerDefault(Preferences p) {
+    if (p.getInt(P_DEFAULTS_VERSION, 0) >= DEFAULTS_VERSION) {
+      return false;
+    }
+    return ActionW.WINLEVEL.cmd().equals(p.get(P_MOUSE_LEFT, null))
+        && ActionW.PAN.cmd().equals(p.get(P_MOUSE_MIDDLE, null))
+        && ActionW.CONTEXTMENU.cmd().equals(p.get(P_MOUSE_RIGHT, null));
+  }
+
   public void savePreferences(Preferences prefs) {
     if (prefs != null) {
       Preferences p = prefs.node(MouseActions.PREFERENCE_NODE);
+      p.putInt(P_DEFAULTS_VERSION, DEFAULTS_VERSION);
       BundlePreferences.putStringPreferences(p, P_MOUSE_LEFT, left);
       BundlePreferences.putStringPreferences(p, P_MOUSE_MIDDLE, middle);
       BundlePreferences.putStringPreferences(p, P_MOUSE_RIGHT, right);
