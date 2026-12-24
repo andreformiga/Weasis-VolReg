@@ -279,11 +279,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           InsertableUtil.getCName(MprToolBar.class),
           key,
           true)) {
-<<<<<<< HEAD
         toolBars.add(new MprToolBar(EventManager.getInstance(), 46));
-=======
-        toolBars.add(new MprToolBar(evtMg, 46));
->>>>>>> origin/feat/registered-3d-fusion
       }
       if (InsertableUtil.getBooleanProperty(
           preferences,
