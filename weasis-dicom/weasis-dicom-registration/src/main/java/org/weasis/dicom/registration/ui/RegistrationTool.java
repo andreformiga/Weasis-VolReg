@@ -24,10 +24,12 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JProgressBar;
+import javax.swing.JToggleButton;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import net.miginfocom.swing.MigLayout;
 import org.dcm4che3.data.Tag;
 import org.slf4j.Logger;
@@ -79,8 +81,8 @@ public class RegistrationTool extends PluginTool {
   private final JButton runBtn = new JButton(Messages.getString("run"));
   private final JButton cancelBtn = new JButton(Messages.getString("cancel"));
   private final JButton resetBtn = new JButton(Messages.getString("reset"));
-  private final JButton overlayBtn = new JButton(Messages.getString("overlay"));
-  private final JButton checkerboardBtn = new JButton(Messages.getString("checkerboard"));
+  private final JToggleButton overlayBtn = new JToggleButton(Messages.getString("overlay"));
+  private final JToggleButton checkerboardBtn = new JToggleButton(Messages.getString("checkerboard"));
 
   /** Keeps the pair chosen on the toolbar when the panel is shown, until Refresh series. */
   private boolean pairFromToolbar;
@@ -190,20 +192,46 @@ public class RegistrationTool extends PluginTool {
               && !pairFromToolbar) {
             reloadAvailableSeries();
           }
+          if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+            refreshOverlayButtons();
+          }
         });
     overlayBtn.addActionListener(e -> showOverlay(0));
     checkerboardBtn.addActionListener(e -> showOverlay(CHECKERBOARD_TILES));
   }
 
+  /** Chooses the comparison: the button of the mode already shown switches it off. */
   private void showOverlay(int checkerboardTilesAcross) {
     DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
     DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
     if (!FusionCompatibility.isRegistrationCandidate(fixed, moving)
         || !FusionController.hasRegisteredTransform(fixed, moving)) {
       statusLabel.setText(Messages.getString("status.register.first"));
+      refreshOverlayButtons();
       return;
     }
-    FusionController.showRegisteredOverlay(fixed, moving, checkerboardTilesAcross);
+    if (FusionController.registeredOverlayMode(fixed, moving) == checkerboardTilesAcross) {
+      FusionController.hideRegisteredOverlay(fixed);
+    } else {
+      FusionController.showRegisteredOverlay(fixed, moving, checkerboardTilesAcross);
+    }
+    refreshOverlayButtons();
+  }
+
+  /** The reconstruction replaces the comparison asynchronously, so the buttons catch up later. */
+  private void refreshOverlayButtonsLater() {
+    var timer = new Timer(1000, _ -> refreshOverlayButtons());
+    timer.setRepeats(false);
+    timer.start();
+  }
+
+  /** Shows which comparison, if any, is active for the selected pair. */
+  private void refreshOverlayButtons() {
+    DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
+    DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
+    int mode = fixed == null || moving == null ? -1 : FusionController.registeredOverlayMode(fixed, moving);
+    overlayBtn.setSelected(mode == 0);
+    checkerboardBtn.setSelected(mode == CHECKERBOARD_TILES);
   }
 
   private static String modalityOf(DicomSeries series) {
@@ -230,6 +258,7 @@ public class RegistrationTool extends PluginTool {
     FusionController.applyRegisteredFusion(fixed, moving, IDENTITY_LPS);
     progressBar.setValue(0);
     statusLabel.setText(Messages.getString("status.reset"));
+    refreshOverlayButtonsLater();
   }
 
   public void reloadAvailableSeries() {
@@ -323,6 +352,7 @@ public class RegistrationTool extends PluginTool {
                 return;
               }
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
+              refreshOverlayButtonsLater();
               progressBar.setValue(100);
               statusLabel.setText(
                   String.format(

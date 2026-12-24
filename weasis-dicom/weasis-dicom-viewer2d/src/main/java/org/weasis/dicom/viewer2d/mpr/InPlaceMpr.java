@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.ui.editor.image.DefaultView2d;
@@ -92,7 +93,16 @@ public final class InPlaceMpr {
             () -> {
               try {
                 MPRGenerator.createMissingSeries(host, mprView);
-                GuiExecutor.execute(() -> onReady.accept(mprView));
+                controller.useSeriesScrollStep();
+                GuiExecutor.execute(
+                    () -> {
+                      if (eventManager.getSelectedViewPane() == mprView) {
+                        eventManager
+                            .getAction(ActionW.SCROLL_SERIES)
+                            .ifPresent(a -> a.setScrollScale(controller.getScrollStep()));
+                      }
+                      onReady.accept(mprView);
+                    });
               } catch (Exception e) {
                 LOGGER.error("Build the in-place MPR", e);
               }

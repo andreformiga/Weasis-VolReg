@@ -197,3 +197,9 @@ After a registration, `RegisteredMpr` opens the fixed series and the moving seri
 `MprController.link` joins their controllers: `fireCrossHairChanged` copies the center, rotation and per-plane offsets to the other one, so a tilt, scroll or move on either plane shows the same physical plane in both.
 The registration matrix is already applied in the reconstruction, so the two volumes share one grid and the same rotation means the same physical plane.
 Only volumes with the same slice size are linked.
+
+## Scroll step and zoom link of in-place planes
+
+A scroll step of an in-place plane covers the slice interval of the original series (`MprController.getScrollStep`), not one voxel of the isotropic grid, for the wheel and for the drag alike.
+The two planes of a registered pair also share zoom and pan, whichever of them is changed.
+Choosing another left mouse action switches the free rotation off and keeps the tilted plane.

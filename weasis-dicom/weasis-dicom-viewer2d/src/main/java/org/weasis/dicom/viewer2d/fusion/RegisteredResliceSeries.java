@@ -43,10 +43,17 @@ final class RegisteredResliceSeries extends DicomSeries {
     this.moving = moving;
   }
 
+  /** Value shown as air where the reconstruction lies outside the moving volume (CT). */
+  static final float CT_AIR = -1024f;
+
+  /**
+   * @param window width and center to open with, or null to use the window of the moving series
+   */
   static RegisteredResliceSeries build(
       MediaSeries<DicomImageElement> fixed,
       MediaSeries<DicomImageElement> moving,
-      double[] fixedToMoving) {
+      double[] fixedToMoving,
+      double[] window) {
     var volume = FusionVolumeBuilder.build(moving);
     var reference = moving.getMedia(MEDIA_POSITION.MIDDLE, null, null);
     if (volume == null || volume.isBasic() || reference == null) {
@@ -68,12 +75,7 @@ final class RegisteredResliceSeries extends DicomSeries {
     header.setInt(Tag.BitsAllocated, VR.US, 32);
     header.setString(Tag.PhotometricInterpretation, VR.CS, "MONOCHROME2");
     header.setFloat(Tag.FloatPixelData, VR.OF, 0.0f);
-    double min = volume.getMinimumAsDouble();
-    double max = volume.getMaximumAsDouble();
-    if (Double.isFinite(min) && Double.isFinite(max) && max > min) {
-      header.setDouble(Tag.WindowCenter, VR.DS, (min + max) * 0.5);
-      header.setDouble(Tag.WindowWidth, VR.DS, Math.max(1.0, max - min));
-    }
+    setWindow(header, reference, volume, window);
     Attributes movingHeader = reference.getMediaReader().getDicomObject();
     for (int tag : new int[] {Tag.StudyDate, Tag.SeriesDate, Tag.AcquisitionDate}) {
       if (movingHeader != null && movingHeader.containsValue(tag)) {
@@ -86,7 +88,9 @@ final class RegisteredResliceSeries extends DicomSeries {
       if (source.getRawSliceGeometry() == null) {
         return null;
       }
-      var reader = new RegisteredSliceReader(source, volume, fixedToMoving, header, ++index);
+      var reader =
+          new RegisteredSliceReader(
+              source, volume, fixedToMoving, header, ++index, backgroundOf(reference, volume));
       result.addMedia(
           new DicomImageElement(reader, 0) {
             @Override
@@ -96,6 +100,37 @@ final class RegisteredResliceSeries extends DicomSeries {
           });
     }
     return index == 0 ? null : result;
+  }
+
+  /**
+   * The window of the fixed series when given, else the one of the moving series. Falling back to
+   * the whole range of values would be stretched by the fill and by padding outside the body.
+   */
+  private static void setWindow(
+      Attributes header, DicomImageElement reference, Volume<?, ?> volume, double[] window) {
+    Double width =
+        window == null ? TagD.getTagValue(reference, Tag.WindowWidth, Double.class) : window[0];
+    Double center =
+        window == null ? TagD.getTagValue(reference, Tag.WindowCenter, Double.class) : window[1];
+    if (width != null && center != null && width > 0) {
+      header.setDouble(Tag.WindowCenter, VR.DS, center);
+      header.setDouble(Tag.WindowWidth, VR.DS, width);
+      return;
+    }
+    double min = volume.getMinimumAsDouble();
+    double max = volume.getMaximumAsDouble();
+    if (Double.isFinite(min) && Double.isFinite(max) && max > min) {
+      header.setDouble(Tag.WindowCenter, VR.DS, (min + max) * 0.5);
+      header.setDouble(Tag.WindowWidth, VR.DS, Math.max(1.0, max - min));
+    }
+  }
+
+  /** Air for a CT, else the lowest value up to zero, so that the fill is dark. */
+  static float backgroundOf(DicomImageElement reference, Volume<?, ?> volume) {
+    if ("CT".equals(TagD.getTagValue(reference, Tag.Modality, String.class))) { // NON-NLS
+      return CT_AIR;
+    }
+    return (float) Math.min(0.0, volume.getMinimumAsDouble());
   }
 
   MediaSeries<DicomImageElement> fixed() {
@@ -110,6 +145,7 @@ final class RegisteredResliceSeries extends DicomSeries {
     private final DicomImageElement fixedImage;
     private final Volume<?, ?> volume;
     private final double[] matrix;
+    private final float background;
     private final DicomMetaData metadata;
     private final int width;
     private final int height;
@@ -119,12 +155,14 @@ final class RegisteredResliceSeries extends DicomSeries {
         Volume<?, ?> volume,
         double[] matrix,
         Attributes header,
-        int index) {
+        int index,
+        float background) {
       super(
           new FileRawImage(Path.of("registered-reslice")), fixedImage.getMediaReader().getCodec());
       this.fixedImage = fixedImage;
       this.volume = volume;
       this.matrix = matrix;
+      this.background = background;
       var geometry = fixedImage.getRawSliceGeometry();
       width = (int) geometry.getDimensions().y;
       height = (int) geometry.getDimensions().x;
@@ -189,7 +227,7 @@ final class RegisteredResliceSeries extends DicomSeries {
     @Override
     public PlanarImage getImageFragment(MediaElement media) {
       return FusionVolumeResampler.resampleRegisteredValues(
-          volume, fixedImage.getRawSliceGeometry(), width, height, matrix);
+          volume, fixedImage.getRawSliceGeometry(), width, height, matrix, background);
     }
   }
 }

@@ -11,6 +11,9 @@ package org.weasis.core.ui.editor.image;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.event.InputEvent;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import org.osgi.service.prefs.Preferences;
 import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiUtils;
@@ -37,6 +40,7 @@ public class MouseActions {
   public static final String T_RIGHT = "right"; // NON-NLS
   public static final String T_WHEEL = "wheel"; // NON-NLS
 
+  private final List<Consumer<String>> leftActionListeners = new CopyOnWriteArrayList<>();
   private String left;
   private String middle;
   private String right;
@@ -76,6 +80,11 @@ public class MouseActions {
   @Override
   public String toString() {
     return left + "/" + right + "/" + wheel;
+  }
+
+  /** Called each time a left button action is chosen, even when it is the one already set. */
+  public void addLeftActionListener(Consumer<String> listener) {
+    leftActionListeners.add(listener);
   }
 
   public String getLeft() {
@@ -134,6 +143,9 @@ public class MouseActions {
       setWheel(action);
     }
     AuditLog.LOGGER.info("mouse:{} action:{}", type, action);
+    if (MouseActions.T_LEFT.equals(type)) {
+      leftActionListeners.forEach(l -> l.accept(action));
+    }
   }
 
   public void applyPreferences(Preferences prefs) {

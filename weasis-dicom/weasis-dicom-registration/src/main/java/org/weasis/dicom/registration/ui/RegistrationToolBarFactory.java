@@ -11,6 +11,8 @@ package org.weasis.dicom.registration.ui;
 
 import java.util.Hashtable;
 import org.osgi.service.component.annotations.Component;
+import org.weasis.dicom.viewer2d.EventManager;
+import org.weasis.dicom.viewer2d.mpr.MprToolBar;
 import org.weasis.core.api.gui.Insertable;
 import org.weasis.core.api.gui.InsertableFactory;
 
@@ -25,7 +27,8 @@ public class RegistrationToolBarFactory implements InsertableFactory {
 
   @Override
   public Insertable createInstance(Hashtable<String, Object> properties) {
-    return new RegistrationToolBar(
+    var toolBar =
+        new RegistrationToolBar(
         65,
         text -> {
           RegistrationTool tool = RegistrationTool.getInstance();
@@ -39,6 +42,9 @@ public class RegistrationToolBarFactory implements InsertableFactory {
             tool.registerPair(fixed, moving);
           }
         });
+    toolBar.setOnPickStart(
+        () -> MprToolBar.stopFreeRotation(EventManager.getInstance().getSelectedView2dContainer()));
+    return toolBar;
   }
 
   @Override

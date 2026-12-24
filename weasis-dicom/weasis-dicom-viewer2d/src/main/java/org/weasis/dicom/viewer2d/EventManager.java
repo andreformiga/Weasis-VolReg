@@ -526,7 +526,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
       @Override
       public void mouseWheelMoved(MouseWheelEvent e) {
         if (isActionEnabled() && !e.isConsumed()) {
-          setSliderValue(getSliderValue() + e.getWheelRotation());
+          setSliderValue(getSliderValue() + scaleSteps(e.getWheelRotation()));
         }
       }
     };
@@ -1515,7 +1515,13 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
               (Filter<DicomImageElement>) view2d.getActionValue(ActionW.FILTERED_SERIES.cmd()));
       currentSlice = view2d.getFrameIndex() + 1;
     }
-    cineAction.ifPresent(a -> a.setSliderMinMaxValue(1, maxSlice, currentSlice, false));
+    double scrollScale =
+        isMprOrOblique && view2d instanceof MprView v ? v.getMprController().getScrollStep() : 1.0;
+    cineAction.ifPresent(
+        a -> {
+          a.setSliderMinMaxValue(1, maxSlice, currentSlice, false);
+          a.setScrollScale(scrollScale);
+        });
 
     Double cineRate = TagD.getTagValue(view2d.getImage(), Tag.CineRate, Double.class);
     cineAction.ifPresent(
@@ -2265,7 +2271,10 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
   }
 
   private void excecuteMouseAction(String command) {
-    if (!command.equals(mouseActions.getAction(MouseActions.T_LEFT))) {
+    if (command.equals(mouseActions.getAction(MouseActions.T_LEFT))) {
+      // Same action: nothing changes, but the listeners (free rotation) still need to know
+      mouseActions.setAction(MouseActions.T_LEFT, command);
+    } else {
       mouseActions.setAction(MouseActions.T_LEFT, command);
       ImageViewerPlugin<DicomImageElement> view = getSelectedView2dContainer();
       if (view != null) {

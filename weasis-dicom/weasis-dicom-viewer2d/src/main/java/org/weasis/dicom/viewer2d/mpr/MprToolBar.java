@@ -11,6 +11,7 @@ package org.weasis.dicom.viewer2d.mpr;
 
 import javax.swing.JButton;
 import javax.swing.JToggleButton;
+import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
 import org.weasis.core.ui.editor.SeriesViewerEvent;
@@ -51,6 +52,27 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     backToSeries.setEnabled(false);
     add(backToSeries);
     eventManager.addSeriesViewerListener(this);
+    eventManager.getMouseActions().addLeftActionListener(_ -> stopFreeRotation());
+  }
+
+  /** Choosing another tool switches the free rotation off and keeps the tilted plane. */
+  public static void stopFreeRotation(ImageViewerPlugin<DicomImageElement> container) {
+    if (container == null) {
+      return;
+    }
+    for (ViewCanvas<DicomImageElement> v : container.getImagePanels()) {
+      if (v instanceof MprView mprView && mprView.getMprController().isFreeRotation()) {
+        mprView.getMprController().setFreeRotation(false);
+      }
+    }
+  }
+
+  private void stopFreeRotation() {
+    GuiExecutor.execute(
+        () -> {
+          stopFreeRotation(eventManager.getSelectedView2dContainer());
+          refresh();
+        });
   }
 
   private void applyToSelectedView() {
