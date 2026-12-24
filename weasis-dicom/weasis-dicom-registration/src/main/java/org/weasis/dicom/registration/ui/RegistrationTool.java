@@ -174,9 +174,14 @@ public class RegistrationTool extends PluginTool {
     return TagD.getTagValue(series, Tag.Modality, String.class);
   }
 
-  private static boolean sameModality(DicomSeries fixed, DicomSeries moving) {
-    String a = modalityOf(fixed);
-    return a != null && a.equals(modalityOf(moving));
+  /** Intensities are comparable only between two CT series, other pairs use mutual information. */
+  static boolean usesMeanSquares(String fixedModality, String movingModality) {
+    return "CT".equals(fixedModality) && "CT".equals(movingModality);
+  }
+
+  /** A CT fixed volume may include a table or head holder, which the mask leaves out. */
+  static boolean usesHeadMask(String fixedModality) {
+    return "CT".equals(fixedModality);
   }
 
   /** Aligns the pair on the shared patient coordinates, undoing any computed registration. */
@@ -236,8 +241,8 @@ public class RegistrationTool extends PluginTool {
             new double[] {2.0, 1.0, 0.0},
             geometryInitCheck.isSelected(),
             verifyCheck.isSelected(),
-            sameModality(fixed, moving),
-            sameModality(fixed, moving) && "CT".equals(modalityOf(fixed)));
+            usesMeanSquares(modalityOf(fixed), modalityOf(moving)),
+            usesHeadMask(modalityOf(fixed)));
 
     cancelFlag.set(false);
     runBtn.setEnabled(false);
