@@ -242,7 +242,8 @@ public class RegistrationTool extends PluginTool {
             geometryInitCheck.isSelected(),
             verifyCheck.isSelected(),
             usesMeanSquares(modalityOf(fixed), modalityOf(moving)),
-            usesHeadMask(modalityOf(fixed)));
+            usesHeadMask(modalityOf(fixed)),
+            !usesMeanSquares(modalityOf(fixed), modalityOf(moving)));
 
     cancelFlag.set(false);
     runBtn.setEnabled(false);
