@@ -35,6 +35,7 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
         .getAccessibleContext()
         .setAccessibleName(Messages.getString("MprToolBar.free.rotation"));
     freeRotation.addActionListener(_ -> applyToSelectedController());
+    freeRotation.setEnabled(false);
     add(freeRotation);
     eventManager.addSeriesViewerListener(this);
   }
@@ -49,10 +50,9 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
   public void changingViewContentEvent(SeriesViewerEvent event) {
     EVENT type = event.getEventType();
     if (type == EVENT.SELECT_VIEW || type == EVENT.SELECT || type == EVENT.LAYOUT) {
-      boolean active =
-          eventManager.getSelectedViewPane() instanceof MprView view
-              && view.getMprController().isFreeRotation();
-      freeRotation.setSelected(active);
+      MprView view = eventManager.getSelectedViewPane() instanceof MprView mprView ? mprView : null;
+      freeRotation.setEnabled(view != null);
+      freeRotation.setSelected(view != null && view.getMprController().isFreeRotation());
     }
   }
 }

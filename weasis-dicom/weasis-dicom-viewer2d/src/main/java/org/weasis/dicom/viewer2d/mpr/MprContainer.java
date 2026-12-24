@@ -210,7 +210,6 @@ public class MprContainer extends DicomViewerPlugin
       toolBars.add(new MeasureToolBar(evtMg, 11));
       toolBars.add(new ZoomToolBar(evtMg, 20, true));
       toolBars.add(new RotationToolBar(evtMg, 30));
-      toolBars.add(new MprToolBar(evtMg, 32));
       toolBars.add(new DcmHeaderToolBar(evtMg, 35));
       toolBars.add(new LutToolBar(evtMg, 40));
 
