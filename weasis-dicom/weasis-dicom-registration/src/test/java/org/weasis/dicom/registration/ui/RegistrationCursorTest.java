@@ -35,6 +35,7 @@ class RegistrationCursorTest {
   void each_step_has_its_own_badge() {
     BufferedImage fixed = RegistrationCursor.draw(RegistrationCursor.FIXED_STEP, 32);
     BufferedImage moving = RegistrationCursor.draw(RegistrationCursor.MOVING_STEP, 32);
-    assertNotEquals(fixed.getRGB(23, 19), moving.getRGB(23, 19));
+    // Left of the digit, inside the disc: the glyph itself depends on the platform font.
+    assertNotEquals(fixed.getRGB(18, 23), moving.getRGB(18, 23));
   }
 }
