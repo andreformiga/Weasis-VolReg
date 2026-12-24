@@ -406,6 +406,46 @@ jobs:
           grep -q 'Duser.home' "$PORTABLE"/app/${{ env.NAME }}.cfg
           pwsh -NoProfile -Command "Compress-Archive -Path 'portable/*' -DestinationPath 'final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip' -CompressionLevel Optimal"
 
+      # Checks the ZIP itself, extracted in a fresh folder: content, then a short real launch.
+      - name: Verify the portable ZIP (Windows only)
+        if: matrix.wsystem == 'windows'
+        shell: pwsh
+        run: |
+          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "verify-portable"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $dest
+          $root = Get-ChildItem $dest -Directory | Select-Object -First 1
+          Write-Host "Extracted to $($root.FullName)"
+          $exe = Join-Path $root.FullName "${{ env.NAME }}.exe"
+          if (-not (Test-Path $exe)) { throw "Missing ${{ env.NAME }}.exe" }
+          if (-not (Test-Path (Join-Path $root.FullName "portable-data"))) { throw "Missing portable-data folder" }
+          if (-not (Select-String -Path (Join-Path $root.FullName "app/${{ env.NAME }}.cfg") -Pattern 'Duser.home=\$ROOTDIR.portable-data' -Quiet)) { throw "Missing user.home option in ${{ env.NAME }}.cfg" }
+          $reg = Get-ChildItem $root.FullName -Recurse -Filter "weasis-dicom-registration-*.jar" | Select-Object -First 1
+          if (-not $reg) { throw "Missing the registration bundle" }
+          Write-Host "Registration bundle: $($reg.FullName)"
+          $dll = & "$env:JAVA_HOME/bin/jar.exe" tf $reg.FullName | Select-String "SimpleITKJava.dll"
+          if (-not $dll) { throw "SimpleITKJava.dll is not in the registration bundle" }
+          Write-Host "Native library in bundle: $dll"
+
+          # Short launch: the app must create its data under portable-data and load the module.
+          $proc = Start-Process -FilePath $exe -PassThru -WorkingDirectory $root.FullName
+          Start-Sleep -Seconds 75
+          Write-Host "Launcher still running: $(-not $proc.HasExited)"
+          $data = Join-Path $root.FullName "portable-data"
+          Get-ChildItem $data -Recurse -File | Select-Object -First 60 | ForEach-Object { Write-Host $_.FullName }
+          Get-ChildItem $data -Recurse -Filter "*.log" | ForEach-Object {
+            Write-Host "=== $($_.FullName)"
+            Get-Content $_.FullName -Tail 40
+          }
+          # Stop only the process started here and its children.
+          Get-CimInstance Win32_Process -Filter "ParentProcessId=$($proc.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          if (-not (Test-Path (Join-Path $data ".weasis"))) { throw "portable-data/.weasis was not created by the launch" }
+          $hit = Get-ChildItem $data -Recurse -Filter "*.log" | Select-String -Pattern "weasis-dicom-registration|SimpleITK|3D registration" -List
+          if (-not $hit) { throw "No log mentions the registration module" }
+          Write-Host "Registration module found in: $($hit.Path -join ', ')"
+
       - name: Add checksum sha256 file
         shell: bash
         run: |
