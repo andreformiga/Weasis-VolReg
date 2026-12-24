@@ -183,3 +183,10 @@ A volume without patient geometry (stacked, not rectified) keeps the previous be
   If you change one, update the other; otherwise the crosshair drifts on tilted planes.
 - **Adding a rotation mode.** Update `rotateAroundAxis()`, make sure `getViewRotation()` still cancels the rotation for the originating view, check that the inverse projection still inverts the full rotation chain, and test with each of the three planes as the originating view.
 - **The `adjusting` flag.** While `MprController.isAdjusting()` is true (during a drag), MIP slabs are not rendered; the full MIP is rendered when the interaction ends.
+
+## In-place MPR plane
+
+`InPlaceMpr` reconstructs a series as one MPR plane in the cell of the 2D viewer, instead of opening the three-plane `MprContainer`.
+It replaces the cell through `ImageViewerPlugin.replaceView` with an `MprView` that owns its own `MprController`, and builds the volume through the `MprHost` interface, which both `MprContainer` and the in-place host implement.
+A host without a view for a plane gets no series for it, so only the acquisition plane of the series is built.
+Turning the free rotation off keeps the tilted plane; a separate button puts the plain 2D view of the series back.

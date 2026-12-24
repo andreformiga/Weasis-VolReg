@@ -80,3 +80,11 @@ Failing to include the view rotation in the inverse causes the crosshair to drif
 ## 6. Round-Trip Consistency
 
 The round-trip **mouse click → store center → render slice → crosshair position** must be consistent: a click at a pixel is converted by the forward transform into the new center, `getCenterForCanvas()` must project that center back onto the same pixel, and `getRealVolumeTransformation()` must map the slice center pixel to the same anatomical position.
+
+## Free rotation around a point
+
+The free rotation tool (`MprToolBar`, handled in `MprController`) turns the three planes together around the point the user clicked.
+The press moves the crosshair center to that point, and a drag then calls `AxesControl.tiltAroundViewAxes`.
+It premultiplies the global rotation by a rotation about the horizontal and vertical axes of the dragged view, expressed in texture space through the view's display-to-texture mapping.
+The per-plane offsets are left alone, so the planes stay orthogonal.
+The dragged view is panned after each step so that the crosshair stays under the cursor.

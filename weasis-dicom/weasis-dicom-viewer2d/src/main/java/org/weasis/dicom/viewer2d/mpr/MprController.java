@@ -31,6 +31,7 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import org.dcm4che3.data.Tag;
 import org.joml.Quaterniond;
@@ -80,6 +81,7 @@ public class MprController
       Toolkit.getDefaultToolkit().createCustomCursor(cursorImg, new Point(0, 0), "invisibleCursor");
 
   private static final int PIX_TOLERANCE = 7;
+  private static final double FREE_ROTATION_DEGREES_PER_PIXEL = 0.4;
   private Volume<?, ?> volume;
   private final List<SegSpecialElement> segElements = new ArrayList<>();
   private final List<SegmentationVolume> segVolumes = new ArrayList<>();
@@ -107,6 +109,9 @@ public class MprController
   private final MprGraphicStore graphicStore = new MprGraphicStore();
   private boolean graphicsRefreshing;
   private Timer scrollEndTimer;
+  private boolean freeRotation;
+  private Point freeRotationLast;
+  private Point freeRotationPivot;
 
   protected MprController() {
     this.axial = new MprAxis(Plane.AXIAL);
@@ -157,6 +162,10 @@ public class MprController
 
   protected void initListeners(MprView view) {
     if (arcBall == null) {
+      // The views call this again when their plane is set: never register twice
+      view.removeMouseListener(this);
+      view.removeMouseMotionListener(this);
+      view.removeMouseWheelListener(this);
       view.addMouseListener(this);
       view.addMouseMotionListener(this);
       initScrollEndTimer();
@@ -185,8 +194,12 @@ public class MprController
     return axesControl;
   }
 
+  /** The views of the planes this controller shows (one when a single plane is reconstructed). */
   public List<MprView> getMprViews() {
-    return List.of(axial.getMprView(), coronal.getMprView(), sagittal.getMprView());
+    return Stream.of(axial, coronal, sagittal)
+        .map(MprAxis::getMprView)
+        .filter(Objects::nonNull)
+        .toList();
   }
 
   public Volume<?, ?> getVolume() {
@@ -619,9 +632,81 @@ public class MprController
     }
   }
 
+  public boolean isFreeRotation() {
+    return freeRotation;
+  }
+
+  public void setFreeRotation(boolean freeRotation) {
+    this.freeRotation = freeRotation;
+    for (MprView view : getMprViews()) {
+      if (view != null) {
+        view.setCursor(freeRotation ? ROTATE_CURSOR : DefaultView2d.DEFAULT_CURSOR);
+      }
+    }
+  }
+
+  private boolean startFreeRotation(MouseEvent e, MprView view) {
+    MprAxis axis = view.getMprAxis();
+    Point2D pt = view.getPlaneCoordinatesFromMouse(e.getX(), e.getY());
+    Vector3d center = getCenterCoordinate(axis);
+    if (center == null || pt == null) {
+      return false;
+    }
+    e.consume();
+    adjusting = true;
+    // The clicked point becomes the crosshair, so the planes turn around it
+    updatePosition(view, pt, center);
+    freeRotationLast = e.getPoint();
+    freeRotationPivot = e.getPoint();
+    return true;
+  }
+
+  private void dragFreeRotation(MouseEvent e, MprView view) {
+    e.consume();
+    double step = Math.toRadians(FREE_ROTATION_DEGREES_PER_PIXEL);
+    double dx = e.getX() - freeRotationLast.x;
+    double dy = e.getY() - freeRotationLast.y;
+    freeRotationLast = e.getPoint();
+    // Planes turn opposite to the content: the surface under the cursor follows the drag
+    axesControl.tiltAroundViewAxes(view.getPlane(), dx * step, -dy * step);
+
+    view.getMprAxis().updateImage();
+    Pair<MprAxis, MprAxis> pair = getCrossAxis(view.getMprAxis());
+    if (pair != null) {
+      pair.first().updateImage();
+      pair.second().updateImage();
+      center(view);
+    }
+    pinCenterToMouse(view);
+    view.repaint();
+    fireCrossHairChanged();
+  }
+
+  /** Pans the view so that the crosshair stays under the cursor where the rotation started. */
+  private void pinCenterToMouse(MprView view) {
+    Vector3d center = getCenterCoordinate(view.getMprAxis());
+    if (center == null) {
+      return;
+    }
+    Point pivot = freeRotationPivot;
+    Point2D under = view.getPlaneCoordinatesFromMouse(pivot.x, pivot.y);
+    if (under != null) {
+      view.moveOrigin(center.x - under.getX(), center.y - under.getY());
+    }
+  }
+
   @Override
   public void mousePressed(MouseEvent e) {
     if (e.isConsumed()) {
+      return;
+    }
+    if (freeRotation
+        && SwingUtilities.isLeftMouseButton(e)
+        && e.getSource() instanceof MprView view
+        && volume != null) {
+      if (startFreeRotation(e, view)) {
+        view.setCursor(NO_CURSOR);
+      }
       return;
     }
     if (e.getSource() instanceof MprView view
@@ -650,6 +735,10 @@ public class MprController
 
   @Override
   public void mouseDragged(MouseEvent e) {
+    if (freeRotationLast != null && e.getSource() instanceof MprView view) {
+      dragFreeRotation(e, view);
+      return;
+    }
     if (e.getSource() instanceof MprView view
         && !MprView.getViewProperty(view, MprView.HIDE_CROSSLINES)) {
       if (canMove) {
@@ -746,6 +835,14 @@ public class MprController
 
   @Override
   public void mouseReleased(MouseEvent e) {
+    if (freeRotationLast != null && e.getSource() instanceof MprView view) {
+      freeRotationLast = null;
+      freeRotationPivot = null;
+      e.consume();
+      view.setCursor(ROTATE_CURSOR);
+      updateAdjusting();
+      return;
+    }
     if (e.getSource() instanceof MprView view
         && !MprView.getViewProperty(view, MprView.HIDE_CROSSLINES)) {
       if (canMove) {
@@ -770,6 +867,10 @@ public class MprController
 
   @Override
   public void mouseMoved(MouseEvent e) {
+    if (freeRotation && e.getSource() instanceof MprView view) {
+      view.setCursor(ROTATE_CURSOR);
+      return;
+    }
     if (e.getSource() instanceof MprView view
         && !MprView.getViewProperty(view, MprView.HIDE_CROSSLINES)) {
       MprAxis axis = view.getMprAxis();
@@ -1093,7 +1194,8 @@ public class MprController
   private double calculateViewScale(double width, double height, MprAxis axis) {
     MprView view = axis.getMprView();
     if (view == null) {
-      return 0.0;
+      // A plane that is not shown does not limit the fit
+      return Double.MAX_VALUE;
     }
     ViewModel viewModel = view.getViewModel();
     double viewScale = Math.min(view.getWidth() / width, view.getHeight() / height);

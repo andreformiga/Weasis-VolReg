@@ -102,6 +102,7 @@ import org.weasis.dicom.viewer2d.dockable.DisplayTool;
 import org.weasis.dicom.viewer2d.dockable.ImageTool;
 import org.weasis.dicom.viewer2d.fusion.FusionController;
 import org.weasis.dicom.viewer2d.mip.MipMenu;
+import org.weasis.dicom.viewer2d.mpr.MprToolBar;
 
 public class View2dContainer extends DicomViewerPlugin implements PropertyChangeListener {
   private static final Logger LOGGER = LoggerFactory.getLogger(View2dContainer.class);
@@ -270,6 +271,15 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           key,
           true)) {
         toolBars.add(new RedactionToolBar(evtMg, 45));
+      }
+      if (InsertableUtil.getBooleanProperty(
+          preferences,
+          bundleName,
+          componentName,
+          InsertableUtil.getCName(MprToolBar.class),
+          key,
+          true)) {
+        toolBars.add(new MprToolBar(EventManager.getInstance(), 46));
       }
       if (InsertableUtil.getBooleanProperty(
           preferences,
