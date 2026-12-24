@@ -406,6 +406,58 @@ jobs:
           grep -q 'Duser.home' "$PORTABLE"/app/${{ env.NAME }}.cfg
           pwsh -NoProfile -Command "Compress-Archive -Path 'portable/*' -DestinationPath 'final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip' -CompressionLevel Optimal"
 
+      # Checks the ZIP itself, extracted in a fresh folder: content, then a short real launch.
+      - name: Verify the portable ZIP (Windows only)
+        if: matrix.wsystem == 'windows'
+        shell: pwsh
+        run: |
+          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "verify-portable"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $dest
+          $root = Get-ChildItem $dest -Directory | Select-Object -First 1
+          Write-Host "Extracted to $($root.FullName)"
+          $exe = Join-Path $root.FullName "${{ env.NAME }}.exe"
+          if (-not (Test-Path $exe)) { throw "Missing ${{ env.NAME }}.exe" }
+          if (-not (Test-Path (Join-Path $root.FullName "portable-data"))) { throw "Missing portable-data folder" }
+          if (-not (Select-String -Path (Join-Path $root.FullName "app/${{ env.NAME }}.cfg") -Pattern 'Duser.home=\$ROOTDIR.portable-data' -Quiet)) { throw "Missing user.home option in ${{ env.NAME }}.cfg" }
+          $reg = Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-registration*" } | Select-Object -First 1
+          if (-not $reg) {
+            Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-*" } | ForEach-Object { Write-Host $_.FullName }
+            throw "Missing the registration bundle"
+          }
+          Write-Host "Registration bundle: $($reg.FullName)"
+          # Bundles are packed as .jar.xz in the distribution: the DLL is then checked by the launch.
+          if ($reg.Extension -eq ".jar") {
+            $dll = & "$env:JAVA_HOME/bin/jar.exe" tf $reg.FullName | Select-String "SimpleITKJava.dll"
+            if (-not $dll) { throw "SimpleITKJava.dll is not in the registration bundle" }
+            Write-Host "Native library in bundle: $dll"
+          }
+
+          # Short launch: the app must create its data under portable-data and load the module.
+          $proc = Start-Process -FilePath $exe -PassThru -WorkingDirectory $root.FullName
+          $data = Join-Path $root.FullName "portable-data"
+          $cache = Join-Path $data ".weasis"
+          # Bundles are installed progressively: wait up to 4 minutes for the registration one.
+          for ($i = 0; $i -lt 48; $i++) {
+            Start-Sleep -Seconds 5
+            if (Get-ChildItem $cache -Recurse -Filter "bundle.jar" -ErrorAction SilentlyContinue | Where-Object { (& "$env:JAVA_HOME/bin/jar.exe" tf $_.FullName | Select-String -SimpleMatch "native/SimpleITKJava.dll") }) { break }
+          }
+          Write-Host "Launcher still running: $(-not $proc.HasExited)"
+          Get-ChildItem $data -Recurse -Filter "*.log" | ForEach-Object {
+            Write-Host "=== $($_.FullName)"
+            Get-Content $_.FullName -Tail 40
+          }
+          # Stop only the process started here and its children.
+          Get-CimInstance Win32_Process -Filter "ParentProcessId=$($proc.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          if (-not (Test-Path (Join-Path $data ".weasis"))) { throw "portable-data/.weasis was not created by the launch" }
+          # The cache keeps each installed bundle as bundle.jar: the registration one is the jar
+          # that carries the SimpleITK native library.
+          $inst = Get-ChildItem $cache -Recurse -Filter "bundle.jar" | Where-Object { & "$env:JAVA_HOME/bin/jar.exe" tf $_.FullName | Select-String -SimpleMatch "native/SimpleITKJava.dll" } | Select-Object -First 1
+          if (-not $inst) { throw "The registration bundle (with SimpleITKJava.dll) was not installed in the bundle cache" }
+          Write-Host "Registration bundle installed with SimpleITKJava.dll: $($inst.FullName)"
+
       - name: Add checksum sha256 file
         shell: bash
         run: |
