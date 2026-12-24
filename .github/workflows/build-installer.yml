@@ -311,6 +311,9 @@ jobs:
           echo "$(ls -la ${{ env.WEASIS_OUTPUT }})"
 
       - name: Build package with jpackage
+        # JDK 25's jpackage cannot build this MSI (msica.dll missing, WIX0103): the portable ZIP below
+        # does not need it.
+        continue-on-error: ${{ matrix.wsystem == 'windows' }}
         shell: bash
         env:
           RES: "${{ env.WEASIS_SCRIPT }}/resources/${{ matrix.wsystem }}"
