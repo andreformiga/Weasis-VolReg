@@ -190,3 +190,10 @@ A volume without patient geometry (stacked, not rectified) keeps the previous be
 It replaces the cell through `ImageViewerPlugin.replaceView` with an `MprView` that owns its own `MprController`, and builds the volume through the `MprHost` interface, which both `MprContainer` and the in-place host implement.
 A host without a view for a plane gets no series for it, so only the acquisition plane of the series is built.
 Turning the free rotation off keeps the tilted plane; a separate button puts the plain 2D view of the series back.
+
+## Registered pair as linked planes
+
+After a registration, `RegisteredMpr` opens the fixed series and the moving series, already reconstructed on the fixed grid, as two in-place planes.
+`MprController.link` joins their controllers: `fireCrossHairChanged` copies the center, rotation and per-plane offsets to the other one, so a tilt, scroll or move on either plane shows the same physical plane in both.
+The registration matrix is already applied in the reconstruction, so the two volumes share one grid and the same rotation means the same physical plane.
+Only volumes with the same slice size are linked.

@@ -112,6 +112,7 @@ public final class InPlaceMpr {
     if (series == null) {
       return null;
     }
+    mprView.getMprController().unlink();
     container.setSelectedAndGetFocus();
     View2d view2d = new View2d(eventManager);
     view2d.registerDefaultListeners();
