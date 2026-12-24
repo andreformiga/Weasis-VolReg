@@ -207,6 +207,17 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
     };
   }
 
+  /** Largest connected region above -300 (the head), without a table or holder apart from it. */
+  private static Image largestBodyMask(Image image) {
+    Image above = SimpleITK.greater(image, -300.0);
+    Image opened =
+        SimpleITK.binaryMorphologicalOpening(above, new VectorUInt32(new long[] {2, 2, 2}));
+    Image components = SimpleITK.connectedComponent(opened);
+    Image largest = SimpleITK.relabelComponent(components);
+    Image mask = SimpleITK.binaryThreshold(largest, 1.0, 1.0, (short) 1, (short) 0);
+    return SimpleITK.binaryFillhole(mask);
+  }
+
   private static Outcome registerFrom(
       Image fixedImage,
       Image movingImage,
@@ -219,6 +230,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
     Transform rawCenteredTx = null;
     VersorRigid3DTransform rigidTx = null;
     Command iterationObserver = null;
+    Image bodyMask = null;
     try {
       // 1. Center of rotation and initial translation in LPS coordinates
       CenteredTransformInitializerFilter.OperationModeType initMode =
@@ -231,12 +243,20 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
               fixedImage, movingImage, new VersorRigid3DTransform(), initMode);
       rigidTx = new VersorRigid3DTransform(rawCenteredTx);
 
-      // 2. Mattes mutual information metric with stochastic sampling
+      // 2. Mattes mutual information (or mean squares for the same contrast), stochastic sampling
       registration = new ImageRegistrationMethod();
-      registration.setMetricAsMattesMutualInformation(params.histogramBins());
+      if (params.meanSquares()) {
+        registration.setMetricAsMeanSquares();
+      } else {
+        registration.setMetricAsMattesMutualInformation(params.histogramBins());
+      }
       registration.setMetricSamplingStrategy(
           ImageRegistrationMethod.MetricSamplingStrategyType.RANDOM);
       registration.setMetricSamplingPercentage(params.samplingPercentage(), samplingSeed);
+      if (params.headMask()) {
+        bodyMask = largestBodyMask(fixedImage);
+        registration.setMetricFixedMask(bodyMask);
+      }
       registration.setInterpolator(InterpolatorEnum.sitkLinear);
 
       // 3. RegularStepGradientDescent optimizer with automatic physical scaling (radians vs
@@ -246,7 +266,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           params.minStep(),
           params.maxIterations(),
           params.relaxationFactor(),
-          1.0e-4,
+          1.0e-6,
           ImageRegistrationMethod.EstimateLearningRateType.EachIteration);
       registration.setOptimizerScalesFromPhysicalShift();
 
@@ -309,6 +329,9 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc, Double.NaN);
     } finally {
       // Release the native C++ memory deterministically, before the garbage collector
+      if (bodyMask != null) {
+        bodyMask.delete();
+      }
       if (registration != null) {
         registration.delete();
       }
