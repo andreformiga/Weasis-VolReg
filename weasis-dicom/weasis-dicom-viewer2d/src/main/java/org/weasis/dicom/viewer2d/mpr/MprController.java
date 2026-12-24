@@ -162,6 +162,10 @@ public class MprController
 
   protected void initListeners(MprView view) {
     if (arcBall == null) {
+      // The views call this again when their plane is set: never register twice
+      view.removeMouseListener(this);
+      view.removeMouseMotionListener(this);
+      view.removeMouseWheelListener(this);
       view.addMouseListener(this);
       view.addMouseMotionListener(this);
       initScrollEndTimer();
@@ -190,8 +194,12 @@ public class MprController
     return axesControl;
   }
 
+  /** The views of the planes this controller shows (one when a single plane is reconstructed). */
   public List<MprView> getMprViews() {
-    return List.of(axial.getMprView(), coronal.getMprView(), sagittal.getMprView());
+    return Stream.of(axial, coronal, sagittal)
+        .map(MprAxis::getMprView)
+        .filter(Objects::nonNull)
+        .toList();
   }
 
   public Volume<?, ?> getVolume() {
@@ -662,6 +670,7 @@ public class MprController
     // Planes turn opposite to the content: the surface under the cursor follows the drag
     axesControl.tiltAroundViewAxes(view.getPlane(), dx * step, -dy * step);
 
+    view.getMprAxis().updateImage();
     Pair<MprAxis, MprAxis> pair = getCrossAxis(view.getMprAxis());
     if (pair != null) {
       pair.first().updateImage();
@@ -1185,7 +1194,8 @@ public class MprController
   private double calculateViewScale(double width, double height, MprAxis axis) {
     MprView view = axis.getMprView();
     if (view == null) {
-      return 0.0;
+      // A plane that is not shown does not limit the fit
+      return Double.MAX_VALUE;
     }
     ViewModel viewModel = view.getViewModel();
     double viewScale = Math.min(view.getWidth() / width, view.getHeight() / height);

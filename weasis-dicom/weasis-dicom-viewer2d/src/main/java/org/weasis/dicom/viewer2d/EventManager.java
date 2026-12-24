@@ -320,8 +320,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
         }
 
         if (view2d instanceof MprView mprView) {
-          MprContainer mprContainer = (MprContainer) selectedView2dContainer;
-          MprController controller = mprContainer.getMprController();
+          MprController controller = mprView.getMprController();
           MprAxis axis = controller.getMprAxis(mprView.getPlane());
           int index = model.getValue() - 1;
           axis.setSliceIndex(index);
@@ -1500,14 +1499,12 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
     }
 
     boolean isMprOrOblique =
-        selectedView2dContainer instanceof MprContainer c
-            && c.getMprController().getVolume() != null;
+        view2d instanceof MprView v && v.getMprController().getVolume() != null;
     MediaSeries<DicomImageElement> series = view2d.getSeries();
     int maxSlice;
     int currentSlice;
     if (isMprOrOblique && view2d instanceof MprView mprView) {
-      MprContainer mprContainer = (MprContainer) selectedView2dContainer;
-      MprController controller = mprContainer.getMprController();
+      MprController controller = mprView.getMprController();
       Volume<?, ?> volume = controller.getVolume();
       maxSlice = volume.getSliceSize();
       MprAxis axis = controller.getMprAxis(mprView.getPlane());
