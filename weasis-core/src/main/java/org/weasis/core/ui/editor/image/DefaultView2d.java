@@ -64,6 +64,7 @@ import org.weasis.core.api.gui.Image2DViewer;
 import org.weasis.core.api.gui.model.ViewModel;
 import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.ComboItemListener;
+import org.weasis.core.api.gui.util.CursorLock;
 import org.weasis.core.api.gui.util.Feature;
 import org.weasis.core.api.gui.util.Filter;
 import org.weasis.core.api.gui.util.GeomUtil;
@@ -1392,6 +1393,7 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
       infoLayer.paint(g2d);
     }
     drawOnTop(g2d);
+    CursorLock.paint(g2d, this);
 
     g2d.setFont(defaultFont);
     g2d.setPaint(oldColor);

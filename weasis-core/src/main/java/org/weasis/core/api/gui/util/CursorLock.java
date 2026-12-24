@@ -10,8 +10,10 @@
 package org.weasis.core.api.gui.util;
 
 import java.awt.AWTException;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.MouseInfo;
 import java.awt.Point;
@@ -21,6 +23,7 @@ import java.awt.Toolkit;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.lang.ref.WeakReference;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import javax.swing.JComponent;
 import org.slf4j.Logger;
@@ -40,7 +43,8 @@ public final class CursorLock {
 
   private static final String LOCK_STATE = "weasis.cursorLock.state";
 
-  private record LockState(Point contact, Cursor previous) {}
+  private record LockState(
+      Point contact, Point local, Cursor previous, Optional<Feature.CursorImage> image) {}
 
   private static Robot robot;
   private static boolean unavailable;
@@ -80,9 +84,14 @@ public final class CursorLock {
     var moved = moveOnce(e, center);
     if (moved.x != 0 || moved.y != 0) {
       var contact = new Point(e.getXOnScreen() + edge.x, e.getYOnScreen() + edge.y);
-      c.putClientProperty(
-          LOCK_STATE, new LockState(contact, c.isCursorSet() ? c.getCursor() : null));
+      var local = new Point(e.getX() + edge.x, e.getY() + edge.y);
+      var shown = c.getCursor();
+      var state =
+          new LockState(
+              contact, local, c.isCursorSet() ? shown : null, Feature.getCursorImage(shown));
+      c.putClientProperty(LOCK_STATE, state);
       c.setCursor(blankCursor());
+      c.repaint();
     }
     return moved;
   }
@@ -108,6 +117,26 @@ public final class CursorLock {
       c.putClientProperty(LOCK_STATE, null);
       move(p -> state.contact());
       c.setCursor(state.previous());
+      c.repaint();
+    }
+  }
+
+  /** Draws the cursor of the action at the point where the pointer touched the edge. */
+  public static void paint(Graphics2D g, JComponent c) {
+    if (c.getClientProperty(LOCK_STATE) instanceof LockState state) {
+      state
+          .image()
+          .ifPresentOrElse(
+              i ->
+                  g.drawImage(
+                      i.image(),
+                      state.local().x - i.hotSpot().x,
+                      state.local().y - i.hotSpot().y,
+                      null),
+              () -> {
+                g.setColor(Color.WHITE);
+                g.drawOval(state.local().x - 4, state.local().y - 4, 8, 8);
+              });
     }
   }
 

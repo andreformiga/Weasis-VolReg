@@ -13,9 +13,13 @@ import com.formdev.flatlaf.extras.FlatSVGIcon;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
+import java.awt.Image;
 import java.awt.Point;
 import java.awt.Toolkit;
+import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
+import java.util.WeakHashMap;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import org.weasis.core.api.util.ResourceUtil;
@@ -194,6 +198,16 @@ public abstract class Feature<T> implements KeyActionValue {
     return getCursor("images/cursor/" + filename, cursorName, hotSpotX, hotSpotY); // NON-NLS
   }
 
+  /** Picture of a custom cursor with its hot spot, for drawing it where the pointer is held. */
+  public record CursorImage(Image image, Point hotSpot) {}
+
+  private static final Map<Cursor, CursorImage> CURSOR_IMAGES =
+      Collections.synchronizedMap(new WeakHashMap<>());
+
+  public static Optional<CursorImage> getCursorImage(Cursor cursor) {
+    return Optional.ofNullable(CURSOR_IMAGES.get(cursor));
+  }
+
   private static Cursor getCursor(String path, String cursorName, float hotSpotX, float hotSpotY) {
     // Headless environments (CI without X11) cannot build custom cursors; static initializers
     // that reach this code must not fail to load — return a default cursor instead.
@@ -215,6 +229,8 @@ public abstract class Feature<T> implements KeyActionValue {
         new Point(
             Math.round(hotSpotX * bestCursorSize.width),
             Math.round(hotSpotY * bestCursorSize.height));
-    return defaultToolkit.createCustomCursor(icon.getImage(), hotSpot, cursorName);
+    Cursor cursor = defaultToolkit.createCustomCursor(icon.getImage(), hotSpot, cursorName);
+    CURSOR_IMAGES.put(cursor, new CursorImage(icon.getImage(), hotSpot));
+    return cursor;
   }
 }
