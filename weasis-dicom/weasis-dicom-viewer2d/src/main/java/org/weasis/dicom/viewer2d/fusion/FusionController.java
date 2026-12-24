@@ -799,7 +799,7 @@ public final class FusionController {
 
   /** The pair behind the registered reconstruction shown in the view, if it shows one. */
   public static Optional<SeriesPair> registeredPairOf(ViewCanvas<DicomImageElement> view) {
-    return view != null && view.getSeries() instanceof RegisteredResliceSeries reslice
+    return view != null && resolveSourceSeries(view) instanceof RegisteredResliceSeries reslice
         ? Optional.of(new SeriesPair(reslice.fixed(), reslice.moving()))
         : Optional.empty();
   }
