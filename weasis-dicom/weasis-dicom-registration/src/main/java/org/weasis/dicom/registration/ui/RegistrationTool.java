@@ -88,7 +88,7 @@ public class RegistrationTool extends PluginTool {
   }
 
   private void initGui() {
-    setLayout(new MigLayout("fillx, ins 8, wrap 2", "[right][grow,fill]", "[]6[]"));
+    setLayout(new MigLayout("fillx, ins 8, wrap 2", "[right][grow,fill,60:150:]", "[]6[]"));
 
     DefaultListCellRenderer seriesRenderer =
         new DefaultListCellRenderer() {
@@ -115,12 +115,12 @@ public class RegistrationTool extends PluginTool {
     movingCombo.setRenderer(seriesRenderer);
 
     add(new JLabel(Messages.getString("fixed.volume")));
-    add(fixedCombo);
+    add(fixedCombo, "wmin 0");
 
     add(new JLabel(Messages.getString("moving.volume")));
-    add(movingCombo);
+    add(movingCombo, "wmin 0");
 
-    add(refreshSeriesBtn, "span 2, growx");
+    add(refreshSeriesBtn, "span 2, growx, wmin 0");
 
     add(new JLabel(Messages.getString("bins")));
     add(binsSpinner);
@@ -135,15 +135,15 @@ public class RegistrationTool extends PluginTool {
     add(verifyCheck, "span 2, left");
 
     progressBar.setStringPainted(true);
-    add(progressBar, "span 2, growx, gaptop 6");
-    add(statusLabel, "span 2, growx");
+    add(progressBar, "span 2, growx, gaptop 6, wmin 0");
+    add(statusLabel, "span 2, growx, wmin 0");
 
     cancelBtn.setEnabled(false);
-    add(runBtn, "split 3, span 2, growx");
-    add(cancelBtn, "growx");
-    add(resetBtn, "growx");
-    add(overlayBtn, "split 2, span 2, growx");
-    add(checkerboardBtn, "growx");
+    add(runBtn, "span 2, growx, wmin 0");
+    add(cancelBtn, "split 2, span 2, growx, wmin 0, sg b");
+    add(resetBtn, "growx, wmin 0, sg b");
+    add(overlayBtn, "split 2, span 2, growx, wmin 0, sg c");
+    add(checkerboardBtn, "growx, wmin 0, sg c");
 
     refreshSeriesBtn.addActionListener(e -> reloadAvailableSeries());
     runBtn.addActionListener(e -> startRegistrationWorker());
