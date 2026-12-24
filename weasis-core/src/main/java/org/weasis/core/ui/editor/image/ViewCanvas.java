@@ -171,6 +171,7 @@ public interface ViewCanvas<E extends ImageElement>
         || actionName.equals(ActionW.WINDOW.cmd())
         || actionName.equals(ActionW.LEVEL.cmd())
         || actionName.equals(ActionW.ZOOM.cmd())
+        || actionName.equals(ActionW.PAN.cmd())
         || actionName.equals(ActionW.SCROLL_SERIES.cmd())) {
       setLockCursor(adapter);
     }
@@ -181,6 +182,8 @@ public interface ViewCanvas<E extends ImageElement>
   private static void setLockCursor(MouseActionAdapter adapter) {
     if (adapter instanceof SliderChangeListener slider) {
       slider.setLockCursor(true);
+    } else if (adapter instanceof PannerListener panner) {
+      panner.setLockCursor(true);
     }
   }
 

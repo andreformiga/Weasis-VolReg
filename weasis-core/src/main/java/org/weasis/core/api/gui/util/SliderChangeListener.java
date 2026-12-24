@@ -9,8 +9,8 @@
  */
 package org.weasis.core.api.gui.util;
 
-import java.awt.Component;
 import java.awt.Font;
+import java.awt.Point;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
@@ -363,11 +363,11 @@ public abstract class SliderChangeListener extends MouseActionAdapter
         double val =
             (position - lastPosition) * getMouseSensitivity() * acceleratorKey * scrollScale;
         if (MathUtil.isEqualToZero(val)) {
-          lockCursor(e, position);
+          lockCursor(e);
           return;
         }
         lastPosition = position;
-        lockCursor(e, position);
+        lockCursor(e);
         if (isInverse()) {
           dragAccumulator -= val;
         } else {
@@ -404,21 +404,19 @@ public abstract class SliderChangeListener extends MouseActionAdapter
     this.lockCursor = lockCursor;
   }
 
-  /** Puts the pointer back on the edge of the view during a drag and re-bases the drag there. */
-  private void lockCursor(MouseEvent e, int position) {
-    if (!lockCursor || !(e.getComponent() instanceof Component c)) {
-      return;
-    }
-    int size = isMoveOnX() ? c.getWidth() : c.getHeight();
-    int shift = CursorLock.shift(position, size);
-    if (shift != 0
-        && (isMoveOnX() ? CursorLock.movePointer(shift, 0) : CursorLock.movePointer(0, shift))) {
-      lastPosition += shift;
+  /** Puts the pointer back on the edge of the view and re-bases the drag on its own axis. */
+  private void lockCursor(MouseEvent e) {
+    if (lockCursor) {
+      Point shift = CursorLock.confine(e);
+      lastPosition += isMoveOnX() ? shift.x : shift.y;
     }
   }
 
   @Override
   public void mouseReleased(MouseEvent e) {
+    if (lockCursor && isBoundButton(e)) {
+      CursorLock.release(e.getComponent());
+    }
     if (basicState.isActionEnabled() && !e.isConsumed() && isBoundButton(e)) {
       model.setValueIsAdjusting(false);
     }

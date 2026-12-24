@@ -17,6 +17,7 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import org.weasis.core.api.gui.util.ActionState;
 import org.weasis.core.api.gui.util.BasicActionState;
+import org.weasis.core.api.gui.util.CursorLock;
 import org.weasis.core.api.gui.util.Feature;
 import org.weasis.core.api.gui.util.MouseActionAdapter;
 import org.weasis.core.api.gui.util.ShortcutActions;
@@ -31,6 +32,7 @@ public abstract class PannerListener extends MouseActionAdapter
   private final BasicActionState basicState;
   private final ShortcutActions shortcuts = buildShortcuts();
   protected Point pickPoint;
+  private volatile boolean lockCursor;
 
   private Point2D point;
 
@@ -134,12 +136,23 @@ public abstract class PannerListener extends MouseActionAdapter
                 -((e.getX() - pickPoint.getX()) / scale),
                 -((e.getY() - pickPoint.getY()) / scale)));
         panner.addPointerType(ViewCanvas.CENTER_POINTER);
+        if (lockCursor) {
+          Point shift = CursorLock.confine(e);
+          pickPoint.translate(shift.x, shift.y);
+        }
       }
     }
   }
 
+  public void setLockCursor(boolean lockCursor) {
+    this.lockCursor = lockCursor;
+  }
+
   @Override
   public void mouseReleased(MouseEvent e) {
+    if (lockCursor && isBoundButton(e)) {
+      CursorLock.release(e.getComponent());
+    }
     if (!e.isConsumed() && isBoundButton(e)) {
       ViewCanvas<?> panner = getViewCanvas(e);
       if (panner != null) {
