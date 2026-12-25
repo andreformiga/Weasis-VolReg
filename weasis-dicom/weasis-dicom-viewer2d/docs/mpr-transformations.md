@@ -88,3 +88,6 @@ The press moves the crosshair center to that point, and a drag then calls `AxesC
 It premultiplies the global rotation by a rotation about the horizontal and vertical axes of the dragged view, expressed in texture space through the view's display-to-texture mapping.
 The per-plane offsets are left alone, so the planes stay orthogonal.
 The dragged view is panned after each step so that the crosshair stays under the cursor.
+
+The free rotation turns the planes by `FreeRotationSpeed.degreesPerPixel` per dragged pixel.
+The speed comes from the MPR preference "Free rotation speed (%)" (saved with the other MPR options), and Shift (fine) or Ctrl (fast) scale it during the drag.

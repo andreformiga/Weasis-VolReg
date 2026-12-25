@@ -24,6 +24,7 @@ import org.weasis.core.util.StringUtil;
 import org.weasis.dicom.viewer2d.EventManager;
 import org.weasis.dicom.viewer2d.Messages;
 import org.weasis.dicom.viewer2d.View2d;
+import org.weasis.dicom.viewer2d.mpr.FreeRotationSpeed;
 import org.weasis.dicom.viewer2d.mpr.MprContainer;
 import org.weasis.dicom.viewer2d.mpr.MprFactory;
 import org.weasis.dicom.viewer2d.mpr.MprView;
@@ -33,6 +34,13 @@ public class MprPrefView extends AbstractItemDialogPage {
   private final JComboBox<String> comboBox3DCursorMode;
   private final JComboBox<String> comboBoxScrollDirection;
   private final JSpinner spinnerCrossGapSize;
+  private final JSpinner spinnerRotationSpeed =
+      new JSpinner(
+          new SpinnerNumberModel(
+              FreeRotationSpeed.DEFAULT_PERCENT,
+              FreeRotationSpeed.MIN_PERCENT,
+              FreeRotationSpeed.MAX_PERCENT,
+              5));
   private final JComboBox<MigLayoutModel> comboBoxLayouts =
       new JComboBox<>(MprContainer.LAYOUT_LIST.toArray(new MigLayoutModel[0]));
 
@@ -115,6 +123,22 @@ public class MprPrefView extends AbstractItemDialogPage {
             comboBoxScrollDirection));
     add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
 
+    JLabel labelRotation = new JLabel(Messages.getString("mpr.rotation.speed") + StringUtil.COLON);
+    GuiUtils.setSpinnerWidth(spinnerRotationSpeed, 4);
+    spinnerRotationSpeed.setValue(
+        eventManager
+            .getOptions()
+            .getIntProperty(FreeRotationSpeed.PROPERTY, FreeRotationSpeed.DEFAULT_PERCENT));
+    add(
+        GuiUtils.getFlowLayoutPanel(
+            FlowLayout.LEADING,
+            ITEM_SEPARATOR_SMALL,
+            ITEM_SEPARATOR,
+            GuiUtils.boxHorizontalStrut(shiftX),
+            labelRotation,
+            spinnerRotationSpeed));
+    add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
+
     add(GuiUtils.boxYLastElement(LAST_FILLER_HEIGHT));
     getProperties().setProperty(PreferenceDialog.KEY_SHOW_RESTORE, Boolean.TRUE.toString());
     getProperties().setProperty(PreferenceDialog.KEY_HELP, "mpr"); // NON-NLS
@@ -138,6 +162,7 @@ public class MprPrefView extends AbstractItemDialogPage {
     properties.putIntProperty(View2d.P_CROSSHAIR_CENTER_GAP, gapSize);
     properties.putBooleanProperty(
         View2d.P_MPR_SCROLL_NEURO, comboBoxScrollDirection.getSelectedIndex() == 1);
+    properties.putIntProperty(FreeRotationSpeed.PROPERTY, (int) spinnerRotationSpeed.getValue());
     // The scroll direction changes the slice index of the MPR views: refresh the slider position
     if (eventManager.getSelectedViewPane() instanceof MprView view) {
       eventManager.updateComponentsListener(view);
@@ -162,6 +187,10 @@ public class MprPrefView extends AbstractItemDialogPage {
     properties.resetProperty(View2d.P_CROSSHAIR_CENTER_GAP, "40");
     int gapSize = properties.getIntProperty(View2d.P_CROSSHAIR_CENTER_GAP, 40);
     spinnerCrossGapSize.setValue(gapSize);
+    properties.resetProperty(
+        FreeRotationSpeed.PROPERTY, Integer.toString(FreeRotationSpeed.DEFAULT_PERCENT));
+    spinnerRotationSpeed.setValue(
+        properties.getIntProperty(FreeRotationSpeed.PROPERTY, FreeRotationSpeed.DEFAULT_PERCENT));
     properties.resetProperty(View2d.P_MPR_SCROLL_NEURO, Boolean.FALSE.toString());
     comboBoxScrollDirection.setSelectedIndex(
         properties.getBooleanProperty(View2d.P_MPR_SCROLL_NEURO, false) ? 1 : 0);
