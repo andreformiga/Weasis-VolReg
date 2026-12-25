@@ -59,7 +59,12 @@ public class DicomExplorerPrefView extends AbstractItemDialogPage {
         new SpinnerListModel(
             List.of(
                 Thumbnail.MIN_SIZE,
+                64,
+                80,
+                96,
                 Thumbnail.DEFAULT_SIZE,
+                128,
+                144,
                 160,
                 176,
                 192,
