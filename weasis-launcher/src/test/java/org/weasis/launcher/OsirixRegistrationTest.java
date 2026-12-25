@@ -28,24 +28,14 @@ class OsirixRegistrationTest {
   }
 
   @Test
-  void register_commands_point_the_protocol_to_the_executable() {
-    List<List<String>> commands = OsirixRegistration.registerCommands(Path.of("Weasis.exe"));
+  void registry_file_points_the_protocol_to_the_executable() {
+    String text = OsirixRegistration.registryFile(Path.of("C:\\Apps\\Weasis.exe"));
 
-    assertEquals(4, commands.size());
-    assertEquals(
-        List.of(
-            "reg", "add", "HKCU\\Software\\Classes\\osirix", "/v", "URL Protocol", "/d", "", "/f"),
-        commands.get(1));
-    assertEquals(
-        List.of(
-            "reg",
-            "add",
-            "HKCU\\Software\\Classes\\osirix\\shell\\open\\command",
-            "/ve",
-            "/d",
-            "\"Weasis.exe\" \"%1\"",
-            "/f"),
-        commands.get(3));
+    assertTrue(text.startsWith("\uFEFFWindows Registry Editor Version 5.00\r\n"));
+    assertTrue(text.contains("[HKEY_CURRENT_USER\\Software\\Classes\\osirix]"));
+    assertTrue(text.contains("\"URL Protocol\"=\"\""));
+    assertTrue(text.contains("@=\"\\\"C:\\\\Apps\\\\Weasis.exe\\\" \\\"%1\\\"\""), text);
+    assertTrue(text.contains("@=\"\\\"C:\\\\Apps\\\\Weasis.exe\\\",0\""), text);
   }
 
   @Test

@@ -10,8 +10,9 @@
 package org.weasis.launcher;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.OptionalInt;
@@ -50,18 +51,10 @@ public final class OsirixRegistration {
       return OptionalInt.of(2);
     }
     try {
-      List<List<String>> commands;
-      if (register) {
-        commands = registerCommands(currentExecutable());
-      } else {
-        commands = List.of(unregisterCommand());
-      }
-      for (List<String> command : commands) {
-        int code = new ProcessBuilder(command).redirectErrorStream(true).start().waitFor();
-        if (code != 0 && register) {
-          LOGGER.error("The registry command failed with exit code {}", code);
-          return OptionalInt.of(1);
-        }
+      int code = register ? register(currentExecutable()) : exec(unregisterCommand());
+      if (register && code != 0) {
+        LOGGER.error("The registry command failed with exit code {}", code);
+        return OptionalInt.of(1);
       }
       LOGGER.info("osirix:// links {}", register ? "registered" : "unregistered"); // NON-NLS
       return OptionalInt.of(0);
@@ -74,31 +67,47 @@ public final class OsirixRegistration {
     }
   }
 
-  /** The {@code reg add} commands that make {@code osirix://} links open {@code exe}. */
-  static List<List<String>> registerCommands(Path exe) {
-    String path = exe.toString();
-    List<List<String>> commands = new ArrayList<>();
-    commands.add(regAdd(KEY, null, "OsiriX link handler")); // NON-NLS
-    commands.add(regAdd(KEY, "URL Protocol", "")); // NON-NLS
-    commands.add(regAdd(KEY + "\\DefaultIcon", null, "\"" + path + "\",0")); // NON-NLS
-    commands.add(
-        regAdd(KEY + "\\shell\\open\\command", null, "\"" + path + "\" \"%1\"")); // NON-NLS
-    return commands;
+  // A .reg file avoids the quoting of the command line, which Windows applies to arguments that
+  // both start and end with a quote.
+  private static int register(Path exe) throws IOException, InterruptedException {
+    Path file = Files.createTempFile("weasis-osirix", ".reg"); // NON-NLS
+    try {
+      Files.write(file, registryFile(exe).getBytes(StandardCharsets.UTF_16LE));
+      return exec(List.of("reg", "import", file.toString())); // NON-NLS
+    } finally {
+      Files.deleteIfExists(file);
+    }
+  }
+
+  private static int exec(List<String> command) throws IOException, InterruptedException {
+    Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    int code = process.waitFor();
+    if (code != 0) {
+      LOGGER.error("{} returned {}: {}", command.getFirst(), code, output.strip());
+    }
+    return code;
+  }
+
+  /** The registry file (UTF-16LE, with a byte order mark) that makes osirix:// open {@code exe}. */
+  static String registryFile(Path exe) {
+    String path = exe.toString().replace("\\", "\\\\");
+    return "\uFEFFWindows Registry Editor Version 5.00\r\n\r\n" // NON-NLS
+        + "[HKEY_CURRENT_USER\\Software\\Classes\\osirix]\r\n" // NON-NLS
+        + "@=\"OsiriX link handler\"\r\n" // NON-NLS
+        + "\"URL Protocol\"=\"\"\r\n\r\n" // NON-NLS
+        + "[HKEY_CURRENT_USER\\Software\\Classes\\osirix\\DefaultIcon]\r\n" // NON-NLS
+        + "@=\"\\\""
+        + path
+        + "\\\",0\"\r\n\r\n" // NON-NLS
+        + "[HKEY_CURRENT_USER\\Software\\Classes\\osirix\\shell\\open\\command]\r\n" // NON-NLS
+        + "@=\"\\\""
+        + path
+        + "\\\" \\\"%1\\\"\"\r\n"; // NON-NLS
   }
 
   static List<String> unregisterCommand() {
     return List.of("reg", "delete", KEY, "/f"); // NON-NLS
-  }
-
-  private static List<String> regAdd(String key, String valueName, String data) {
-    List<String> command = new ArrayList<>(List.of("reg", "add", key)); // NON-NLS
-    if (valueName == null) {
-      command.add("/ve");
-    } else {
-      command.addAll(List.of("/v", valueName));
-    }
-    command.addAll(List.of("/d", data, "/f"));
-    return command;
   }
 
   private static Path currentExecutable() throws IOException {
