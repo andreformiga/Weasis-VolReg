@@ -400,7 +400,7 @@ jobs:
           mkdir -p "$PORTABLE/portable-data"
           # Optional per-user registration of osirix:// links (no administrator rights needed).
           # cmd.exe needs CRLF for labels and goto, whatever the checkout converted.
-          for bat in weasis-distributions/script/resources/windows/portable/*.bat; do
+          for bat in "${{ env.WEASIS_SCRIPT }}"/resources/windows/portable/*.bat; do
             sed 's/\r$//; s/$/\r/' "$bat" > "$PORTABLE/$(basename "$bat")"
           done
           # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
@@ -479,7 +479,7 @@ jobs:
           $key = "HKCU:\Software\Classes\osirix"
           $web = Join-Path $env:RUNNER_TEMP "osirix-web"
           New-Item -ItemType Directory -Force -Path $web | Out-Null
-          python ".github/scripts/make-synthetic-dicom-zip.py" (Join-Path $web "exam.zip")
+          python (Resolve-Path "${{ env.WEASIS_SCRIPT }}/resources/windows/portable/make-synthetic-dicom-zip.py") (Join-Path $web "exam.zip")
           $server = $null
           try {
             cmd /c "`"$($root.FullName)\Register-OsiriX-links.bat`" < nul"
