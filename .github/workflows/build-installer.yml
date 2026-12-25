@@ -398,6 +398,11 @@ jobs:
           mkdir -p "$PORTABLE"
           cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
           mkdir -p "$PORTABLE/portable-data"
+          # Optional per-user registration of osirix:// links (no administrator rights needed).
+          # cmd.exe needs CRLF for labels and goto, whatever the checkout converted.
+          for bat in "${{ env.WEASIS_SCRIPT }}"/resources/windows/portable/*.bat; do
+            sed 's/\r$//; s/$/\r/' "$bat" > "$PORTABLE/$(basename "$bat")"
+          done
           # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
           for cfg in "$PORTABLE"/app/*.cfg; do
             sed -i 's|^\[JavaOptions\]\r\?$|&\njava-options=-Duser.home=$ROOTDIR\\portable-data|' "$cfg"
@@ -420,6 +425,7 @@ jobs:
           $exe = Join-Path $root.FullName "${{ env.NAME }}.exe"
           if (-not (Test-Path $exe)) { throw "Missing ${{ env.NAME }}.exe" }
           if (-not (Test-Path (Join-Path $root.FullName "portable-data"))) { throw "Missing portable-data folder" }
+          if (-not (Test-Path (Join-Path $root.FullName "Register-OsiriX-links.bat"))) { throw "Missing Register-OsiriX-links.bat" }
           if (-not (Select-String -Path (Join-Path $root.FullName "app/${{ env.NAME }}.cfg") -Pattern 'Duser.home=\$ROOTDIR.portable-data' -Quiet)) { throw "Missing user.home option in ${{ env.NAME }}.cfg" }
           $reg = Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-registration*" } | Select-Object -First 1
           if (-not $reg) {
@@ -457,6 +463,60 @@ jobs:
           $inst = Get-ChildItem $cache -Recurse -Filter "bundle.jar" | Where-Object { & "$env:JAVA_HOME/bin/jar.exe" tf $_.FullName | Select-String -SimpleMatch "native/SimpleITKJava.dll" } | Select-Object -First 1
           if (-not $inst) { throw "The registration bundle (with SimpleITKJava.dll) was not installed in the bundle cache" }
           Write-Host "Registration bundle installed with SimpleITKJava.dll: $($inst.FullName)"
+
+      # Registers osirix:// with the ZIP's own script, opens a link in the format sent by PACS web
+      # viewers against a local server that holds a synthetic DICOM ZIP, then unregisters.
+      - name: Verify the osirix:// link handling of the portable ZIP (Windows only)
+        if: matrix.wsystem == 'windows'
+        shell: pwsh
+        run: |
+          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "verify-osirix"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $dest
+          $root = Get-ChildItem $dest -Directory | Select-Object -First 1
+          $exe = Join-Path $root.FullName "${{ env.NAME }}.exe"
+          $key = "HKCU:\Software\Classes\osirix"
+          $web = Join-Path $env:RUNNER_TEMP "osirix-web"
+          New-Item -ItemType Directory -Force -Path $web | Out-Null
+          python (Resolve-Path "${{ env.WEASIS_SCRIPT }}/resources/windows/portable/make-synthetic-dicom-zip.py") (Join-Path $web "exam.zip")
+          $server = $null
+          try {
+            cmd /c "`"$($root.FullName)\Register-OsiriX-links.bat`" < nul"
+            $cmdValue = (Get-ItemProperty "$key\shell\open\command")."(default)"
+            Write-Host "Registered command: $cmdValue"
+            if ($cmdValue -ne "`"$exe`" `"%1`"") { throw "Unexpected osirix command: $cmdValue" }
+            if ($null -eq (Get-ItemProperty $key)."URL Protocol") { throw "URL Protocol value is missing" }
+
+            $log = Join-Path $env:RUNNER_TEMP "osirix-server.log"
+            $server = Start-Process python -ArgumentList "-m","http.server","8765","--bind","127.0.0.1","--directory",$web -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "osirix-server.out")
+            Start-Sleep -Seconds 3
+            $inner = [uri]::EscapeDataString("http://127.0.0.1:8765/exam.zip")
+            $link = "osirix://?methodName=downloadURL&URL='$inner'"
+            Write-Host "Opening $link"
+            Start-Process -FilePath $link
+            $got = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 5
+              if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'GET /exam.zip' -Quiet)) { $got = $true; break }
+            }
+            Get-Content $log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "server: $_" }
+            Start-Sleep -Seconds 20
+            Get-ChildItem (Join-Path $root.FullName "portable-data") -Recurse -Filter "*.log" -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "=== $($_.FullName)"
+              Get-Content $_.FullName -Tail 60
+            }
+            if (-not $got) { throw "Weasis did not request the exam from the osirix:// link" }
+            Write-Host "Weasis downloaded the synthetic exam from the osirix:// link"
+          }
+          finally {
+            if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+            # Stop only the Weasis processes started from the extracted folder.
+            Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root.FullName) } | Stop-Process -Force -ErrorAction SilentlyContinue
+            cmd /c "`"$($root.FullName)\Unregister-OsiriX-links.bat`" < nul"
+          }
+          if (Test-Path $key) { throw "Unregister-OsiriX-links.bat did not remove the osirix key" }
+          Write-Host "osirix registration removed"
 
       - name: Add checksum sha256 file
         shell: bash

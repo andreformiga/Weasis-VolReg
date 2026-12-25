@@ -30,6 +30,7 @@ import org.osgi.framework.Constants;
 import org.osgi.framework.Version;
 import org.slf4j.LoggerFactory;
 import org.weasis.launcher.FileUtil;
+import org.weasis.launcher.OsirixLink;
 import org.weasis.launcher.Utils;
 import org.weasis.launcher.WeasisLauncher.Type;
 
@@ -128,7 +129,10 @@ public class ConfigData {
 
     if (args != null) {
       for (int i = 0; i < args.length; i++) {
-        LOGGER.info("Main arg {} = {}", i, args[i]);
+        LOGGER.info(
+            "Main arg {} = {}",
+            i,
+            OsirixLink.isOsirixLink(args[i]) ? OsirixLink.redact(args[i]) : args[i]);
       }
 
       int index = Utils.getWeasisProtocolIndex(args);
@@ -518,6 +522,10 @@ public class ConfigData {
 
     if (files) {
       for (String arg : args) {
+        if (OsirixLink.isOsirixLink(arg)) {
+          addOsirixCommand(arg);
+          continue;
+        }
         String val = arg;
         // DICOM files
         if (val.startsWith("file:")) { // NON-NLS
@@ -535,6 +543,13 @@ public class ConfigData {
         arguments.add("dicom:get -l \"" + val + "\""); // NON-NLS
       }
     }
+  }
+
+  private void addOsirixCommand(String link) {
+    OsirixLink.toCommand(link)
+        .ifPresentOrElse(
+            arguments::add,
+            () -> LOGGER.error("Unsupported OsiriX link: {}", OsirixLink.redact(link)));
   }
 
   private List<String> extractWeasisConfigArguments() {
