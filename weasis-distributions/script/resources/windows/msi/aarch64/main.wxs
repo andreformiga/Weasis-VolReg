@@ -83,6 +83,15 @@
 		            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]Weasis.exe&quot; &quot;%1&quot;"/>
 		          </RegistryKey>
 		        </RegistryKey>
+            <!-- Register osirix protocol (PACS web viewers "export to OsiriX" links) -->
+		        <RegistryKey Key="osirix" Root="HKCR">
+		          <RegistryValue Type="string" Value="OsiriX link handler"/>
+		          <RegistryValue Name="URL Protocol" Type="string" Value=""/>
+		          <RegistryValue Name="DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]Weasis.ico&quot;,1"/>
+		          <RegistryKey Key="shell\open\command">
+		            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]Weasis.exe&quot; &quot;%1&quot;"/>
+		          </RegistryKey>
+		        </RegistryKey>
        </Component>
   </DirectoryRef>
 

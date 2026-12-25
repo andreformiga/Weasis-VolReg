@@ -398,6 +398,8 @@ jobs:
           mkdir -p "$PORTABLE"
           cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
           mkdir -p "$PORTABLE/portable-data"
+          # Optional per-user registration of osirix:// links (no administrator rights needed).
+          cp weasis-distributions/script/resources/windows/portable/*.bat "$PORTABLE/"
           # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
           for cfg in "$PORTABLE"/app/*.cfg; do
             sed -i 's|^\[JavaOptions\]\r\?$|&\njava-options=-Duser.home=$ROOTDIR\\portable-data|' "$cfg"
@@ -420,6 +422,7 @@ jobs:
           $exe = Join-Path $root.FullName "${{ env.NAME }}.exe"
           if (-not (Test-Path $exe)) { throw "Missing ${{ env.NAME }}.exe" }
           if (-not (Test-Path (Join-Path $root.FullName "portable-data"))) { throw "Missing portable-data folder" }
+          if (-not (Test-Path (Join-Path $root.FullName "Register-OsiriX-links.bat"))) { throw "Missing Register-OsiriX-links.bat" }
           if (-not (Select-String -Path (Join-Path $root.FullName "app/${{ env.NAME }}.cfg") -Pattern 'Duser.home=\$ROOTDIR.portable-data' -Quiet)) { throw "Missing user.home option in ${{ env.NAME }}.cfg" }
           $reg = Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-registration*" } | Select-Object -First 1
           if (-not $reg) {

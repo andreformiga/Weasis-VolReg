@@ -13,9 +13,11 @@ import java.awt.Component;
 import java.awt.event.ActionListener;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
@@ -32,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.weasis.core.api.explorer.model.DataExplorerModel;
 import org.weasis.core.api.gui.util.AppProperties;
+import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.media.data.Codec;
 import org.weasis.core.api.media.data.FileCache;
@@ -239,27 +242,110 @@ public class DicomZipMediaIO implements MediaReader<MediaElement> {
     }
   }
 
+  /** Downloads a DICOM ZIP (or a single DICOM file) from an URI in the background and opens it. */
   public static void loadDicomZip(String uri, DicomModel dicomModel) {
-    if (StringUtil.hasText(uri)) {
-      File zipFile = null;
-      try {
-        URI u = new URI(uri);
-        if ("file".equals(u.getScheme())) { // NON-NLS
-          zipFile = URIUtils.toFile(u);
-        } else {
-          zipFile =
-              Files.createTempFile(AppProperties.APP_TEMP_DIR, "dicom_", ".zip")
-                  .toFile(); // NON-NLS
-
-          ClosableURLConnection urlConnection =
-              NetworkUtil.getUrlConnection(u.toURL(), URLParameters.DEFAULT);
-          FileUtil.writeStreamWithIOException(urlConnection.getInputStream(), zipFile.toPath());
-        }
-      } catch (Exception e) {
-        LOGGER.error("Loading DICOM Zip", e);
-      }
-      OpeningViewer openingViewer = OpeningViewer.ALL_PATIENTS;
-      loadDicomZip(zipFile, dicomModel, openingViewer, GuiUtils.getUICore().getApplicationWindow());
+    if (!StringUtil.hasText(uri)) {
+      return;
     }
+    DicomModel.LOADING_EXECUTOR.execute(() -> downloadAndOpen(uri, dicomModel));
+  }
+
+  private static void downloadAndOpen(String uri, DicomModel dicomModel) {
+    // The URI may carry an access code: only its host is logged.
+    String host = hostOf(uri);
+    Path file = null;
+    try {
+      URI u = new URI(uri);
+      if ("file".equals(u.getScheme())) { // NON-NLS
+        file = URIUtils.toFile(u).toPath();
+      } else {
+        file = Files.createTempFile(AppProperties.APP_TEMP_DIR, "dicom_", ".zip"); // NON-NLS
+        try (ClosableURLConnection urlConnection =
+            NetworkUtil.getUrlConnection(u.toURL(), URLParameters.DEFAULT)) {
+          FileUtil.writeStreamWithIOException(urlConnection.getInputStream(), file);
+        }
+      }
+    } catch (Exception e) {
+      LOGGER.error("Cannot download the DICOM ZIP from {}", host, e);
+      showError(Messages.getString("DicomZip.download.error") + " " + host);
+      return;
+    }
+    openDownloaded(file, host, dicomModel);
+  }
+
+  private static void openDownloaded(Path file, String host, DicomModel dicomModel) {
+    switch (detectContent(file)) {
+      case ZIP ->
+          GuiExecutor.execute(
+              () ->
+                  loadDicomZip(
+                      file.toFile(),
+                      dicomModel,
+                      OpeningViewer.ALL_PATIENTS,
+                      GuiUtils.getUICore().getApplicationWindow()));
+      case DICOM -> {
+        Path dcm = file.resolveSibling(file.getFileName().toString().replace(".zip", ".dcm"));
+        try {
+          Files.move(file, dcm, StandardCopyOption.REPLACE_EXISTING);
+          DicomModel.LOADING_EXECUTOR.execute(
+              new LoadLocalDicom(
+                  new File[] {dcm.toFile()}, true, dicomModel, OpeningViewer.ALL_PATIENTS));
+        } catch (IOException e) {
+          LOGGER.error("Cannot open the DICOM file downloaded from {}", host, e);
+          showError(Messages.getString("DicomZip.download.error") + " " + host);
+        }
+      }
+      case OTHER -> {
+        // Typically a login page returned instead of the exam.
+        LOGGER.error("The download from {} is neither a ZIP nor a DICOM file", host);
+        showError(Messages.getString("DicomZip.download.notdicom") + " " + host);
+      }
+    }
+  }
+
+  enum Content {
+    ZIP,
+    DICOM,
+    OTHER
+  }
+
+  static Content detectContent(Path file) {
+    byte[] head = new byte[132];
+    try (InputStream in = Files.newInputStream(file)) {
+      int n = in.readNBytes(head, 0, head.length);
+      if (n >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
+        return Content.ZIP;
+      }
+      // PS3.10 7.1: 128-byte preamble followed by "DICM"
+      if (n == 132
+          && head[128] == 'D'
+          && head[129] == 'I'
+          && head[130] == 'C'
+          && head[131] == 'M') {
+        return Content.DICOM;
+      }
+    } catch (IOException e) {
+      LOGGER.error("Cannot read the downloaded file", e);
+    }
+    return Content.OTHER;
+  }
+
+  private static String hostOf(String uri) {
+    try {
+      String host = new URI(uri).getHost();
+      return host == null ? "" : host;
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  private static void showError(String message) {
+    GuiExecutor.execute(
+        () ->
+            JOptionPane.showMessageDialog(
+                GuiUtils.getUICore().getApplicationWindow(),
+                message,
+                Messages.getString("DicomZipImport.title"),
+                JOptionPane.ERROR_MESSAGE));
   }
 }

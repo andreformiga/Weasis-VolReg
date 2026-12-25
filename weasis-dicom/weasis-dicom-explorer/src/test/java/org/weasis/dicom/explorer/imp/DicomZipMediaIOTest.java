@@ -67,4 +67,20 @@ class DicomZipMediaIOTest {
       assertTrue(Files.isRegularFile(roots[0].toPath().resolve("DICOMDIR/image.dcm")));
     }
   }
+
+  @Test
+  void the_downloaded_content_is_recognized_from_its_first_bytes() throws Exception {
+    Path zip = tempDir.resolve("a.zip");
+    Files.write(zip, new byte[] {'P', 'K', 3, 4, 0});
+    Path dcm = tempDir.resolve("a.dcm");
+    byte[] dicom = new byte[132];
+    System.arraycopy(new byte[] {'D', 'I', 'C', 'M'}, 0, dicom, 128, 4);
+    Files.write(dcm, dicom);
+    Path html = tempDir.resolve("login.zip");
+    Files.writeString(html, "<html>sign in</html>");
+
+    assertEquals(DicomZipMediaIO.Content.ZIP, DicomZipMediaIO.detectContent(zip));
+    assertEquals(DicomZipMediaIO.Content.DICOM, DicomZipMediaIO.detectContent(dcm));
+    assertEquals(DicomZipMediaIO.Content.OTHER, DicomZipMediaIO.detectContent(html));
+  }
 }
