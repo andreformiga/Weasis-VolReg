@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
 import org.dcm4che3.data.Tag;
+import org.itk.simple.AffineTransform;
 import org.itk.simple.CenteredTransformInitializerFilter;
 import org.itk.simple.Command;
 import org.itk.simple.Euler3DTransform;
@@ -23,7 +24,9 @@ import org.itk.simple.EventEnum;
 import org.itk.simple.Image;
 import org.itk.simple.ImageRegistrationMethod;
 import org.itk.simple.InterpolatorEnum;
+import org.itk.simple.PixelIDValueEnum;
 import org.itk.simple.SimpleITK;
+import org.itk.simple.StatisticsImageFilter;
 import org.itk.simple.Transform;
 import org.itk.simple.VectorDouble;
 import org.itk.simple.VectorInt64;
@@ -116,8 +119,85 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       String stopCondition,
       double startDisagreementMm) {}
 
+  /** Smallest share of the fixed head (or volume) that must lie inside the moving volume. */
+  static final double MIN_OVERLAP = 0.5;
+
   /** Registers two SimpleITK images; the caller owns and releases them. */
   static Outcome registerImages(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      DoubleConsumer progressListener,
+      BooleanSupplier cancelRequested) {
+    Outcome outcome =
+        registerUnchecked(fixedImage, movingImage, params, progressListener, cancelRequested);
+    double overlap = overlapFraction(fixedImage, movingImage, params, outcome.fixedToMoving4x4());
+    LOGGER.info("Overlap of the fixed volume inside the moving one: {}", overlap);
+    if (overlap < MIN_OVERLAP) {
+      throw new IllegalStateException(
+          String.format(
+              "The registered volumes overlap only %.0f %% of the fixed volume", 100 * overlap));
+    }
+    return outcome;
+  }
+
+  /**
+   * Share of the fixed head mask (or of the whole fixed volume) that maps inside the moving one.
+   */
+  static double overlapFraction(
+      Image fixedImage, Image movingImage, RegistrationParameters params, double[] m) {
+    Image fixedCoarse = null;
+    Image onesMoving = null;
+    Image inside = null;
+    Image mask = null;
+    Image maskCoarse = null;
+    Image weighted = null;
+    AffineTransform tx = null;
+    StatisticsImageFilter stats = new StatisticsImageFilter();
+    try {
+      fixedCoarse = SimpleITK.shrink(fixedImage, new VectorUInt32(new long[] {4, 4, 4}));
+      Image zero = SimpleITK.multiply(movingImage, 0.0);
+      onesMoving = SimpleITK.add(zero, 1.0);
+      zero.delete();
+      tx = new AffineTransform(3);
+      tx.setMatrix(
+          new VectorDouble(new double[] {m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]}));
+      tx.setTranslation(new VectorDouble(new double[] {m[3], m[7], m[11]}));
+      inside =
+          SimpleITK.resample(
+              onesMoving, fixedCoarse, tx, InterpolatorEnum.sitkNearestNeighbor, 0.0);
+      if (params.headMask()) {
+        mask = largestBodyMask(fixedImage);
+        maskCoarse =
+            SimpleITK.cast(
+                SimpleITK.shrink(mask, new VectorUInt32(new long[] {4, 4, 4})),
+                PixelIDValueEnum.sitkFloat32);
+      } else {
+        // Foreground of the fixed volume: the voxels above the Otsu threshold
+        Image foreground = SimpleITK.otsuThreshold(fixedCoarse, (short) 0, (short) 1);
+        maskCoarse = SimpleITK.cast(foreground, PixelIDValueEnum.sitkFloat32);
+        foreground.delete();
+      }
+      stats.execute(maskCoarse);
+      double total = stats.getSum();
+      weighted =
+          SimpleITK.multiply(SimpleITK.cast(inside, PixelIDValueEnum.sitkFloat32), maskCoarse);
+      stats.execute(weighted);
+      return total <= 0 ? 1.0 : stats.getSum() / total;
+    } finally {
+      stats.delete();
+      for (var image : new Image[] {fixedCoarse, onesMoving, inside, mask, maskCoarse, weighted}) {
+        if (image != null) {
+          image.delete();
+        }
+      }
+      if (tx != null) {
+        tx.delete();
+      }
+    }
+  }
+
+  private static Outcome registerUnchecked(
       Image fixedImage,
       Image movingImage,
       RegistrationParameters params,
