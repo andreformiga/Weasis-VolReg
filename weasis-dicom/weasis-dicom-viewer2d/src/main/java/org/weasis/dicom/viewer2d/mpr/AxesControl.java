@@ -297,6 +297,19 @@ public class AxesControl {
         .mul(global);
   }
 
+  /** Turns the image of a view inside its plane, around the crosshair center. */
+  public void rotateInPlane(Plane plane, double angle) {
+    setGlobalRotation(
+        turnInPlane(globalRotation, getDisplayToTexture(getViewRotation(plane), plane), angle));
+  }
+
+  /** The global rotation turned by an angle around the normal of the display plane of a view. */
+  static Quaterniond turnInPlane(Quaterniond global, Matrix3d displayToTexture, double angle) {
+    double handedness = Math.signum(displayToTexture.determinant());
+    Vector3d normal = displayToTexture.transform(new Vector3d(0.0, 0.0, 1.0)).normalize();
+    return new Quaterniond().fromAxisAngleRad(normal, -handedness * angle).mul(global);
+  }
+
   /** The linear part of the display to texture mapping of a plane (see applyRotationMatrix). */
   static Matrix3d getDisplayToTexture(Quaterniond viewRotation, Plane plane) {
     Matrix3d forward = new Matrix3d().set(viewRotation);

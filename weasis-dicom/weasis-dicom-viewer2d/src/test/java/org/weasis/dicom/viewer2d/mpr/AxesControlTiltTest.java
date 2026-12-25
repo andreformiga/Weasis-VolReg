@@ -67,4 +67,21 @@ class AxesControlTiltTest {
     assertEquals(0.0, axial.dot(sagittal), 1e-9);
     assertEquals(0.0, coronal.dot(sagittal), 1e-9);
   }
+
+  @ParameterizedTest
+  @EnumSource(Plane.class)
+  void turnInPlaneKeepsTheNormalAndTurnsTheImageAxes(Plane plane) {
+    Quaterniond global = new Quaterniond().rotateXYZ(0.3, -0.2, 0.5);
+    Matrix3d before = forward(global, plane);
+    Quaterniond turned = AxesControl.turnInPlane(global, before, ANGLE);
+    Matrix3d after = forward(turned, plane);
+
+    Vector3d normalBefore = direction(before, 0, 0, 1);
+    Vector3d normalAfter = direction(after, 0, 0, 1);
+    assertEquals(0.0, normalBefore.distance(normalAfter), 1e-9);
+
+    Vector3d xBefore = direction(before, 1, 0, 0);
+    Vector3d xAfter = direction(after, 1, 0, 0);
+    assertEquals(ANGLE, xBefore.angle(xAfter), 1e-9);
+  }
 }
