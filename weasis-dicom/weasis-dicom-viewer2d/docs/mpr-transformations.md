@@ -91,3 +91,5 @@ The dragged view is panned after each step so that the crosshair stays under the
 
 The free rotation turns the planes by `FreeRotationSpeed.degreesPerPixel` per dragged pixel.
 The speed comes from the MPR preference "Free rotation speed (%)" (saved with the other MPR options), and Shift (fine) or Ctrl (fast) scale it during the drag.
+
+With Alt held at the press, the same drag turns the image inside its plane instead (`AxesControl.rotateInPlane`), around the crosshair center and without changing the tilt.

@@ -119,6 +119,8 @@ public class MprController
   private double scrollStep = 1.0;
   private Point freeRotationLast;
   private Point freeRotationPivot;
+  private boolean freeRotationInPlane;
+  private double inPlaneLastAngle;
 
   protected MprController() {
     this.axial = new MprAxis(Plane.AXIAL);
@@ -671,15 +673,54 @@ public class MprController
     }
     e.consume();
     adjusting = true;
-    // The clicked point becomes the crosshair, so the planes turn around it
-    updatePosition(view, pt, center);
+    freeRotationInPlane = e.isAltDown();
+    if (freeRotationInPlane) {
+      // Alt: turn the image inside its plane around the crosshair, like the 2D rotation
+      inPlaneLastAngle =
+          calculateRotationAngle(
+              new Vector3d(pt.getX(), pt.getY(), 0), new Point2D.Double(center.x, center.y));
+    } else {
+      // The clicked point becomes the crosshair, so the planes turn around it
+      updatePosition(view, pt, center);
+    }
     freeRotationLast = e.getPoint();
     freeRotationPivot = e.getPoint();
     return true;
   }
 
+  private void dragFreeRotationInPlane(MouseEvent e, MprView view) {
+    Vector3d center = getCenterCoordinate(view.getMprAxis());
+    Point2D pt = view.getPlaneCoordinatesFromMouse(e.getX(), e.getY());
+    if (center == null || pt == null) {
+      return;
+    }
+    double current =
+        calculateRotationAngle(
+            new Vector3d(pt.getX(), pt.getY(), 0), new Point2D.Double(center.x, center.y));
+    double delta = GeomUtil.normalizeAngle(current - inPlaneLastAngle);
+    inPlaneLastAngle = current;
+    axesControl.rotateInPlane(view.getMprAxis().getPlane(), delta);
+    refreshAfterFreeRotation(view);
+  }
+
+  private void refreshAfterFreeRotation(MprView view) {
+    view.getMprAxis().updateImage();
+    Pair<MprAxis, MprAxis> pair = getCrossAxis(view.getMprAxis());
+    if (pair != null) {
+      pair.first().updateImage();
+      pair.second().updateImage();
+      center(view);
+    }
+    view.repaint();
+    fireCrossHairChanged();
+  }
+
   private void dragFreeRotation(MouseEvent e, MprView view) {
     e.consume();
+    if (freeRotationInPlane) {
+      dragFreeRotationInPlane(e, view);
+      return;
+    }
     int percent =
         EventManager.getInstance()
             .getOptions()
