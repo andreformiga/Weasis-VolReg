@@ -156,6 +156,88 @@ class SimpleItkRegistrationRecoveryTest {
     }
   }
 
+  @Test
+  void keeps_the_better_start_between_an_oblique_and_an_axial_grid() {
+    // Fixed: blobs on a grid tilted by 20 degrees about X, other voxel sizes (like a reformatted
+    // head volume). Moving: the same object on an axial grid.
+    Image fixed = blobs();
+    double tilt = Math.toRadians(20);
+    VectorDouble direction = new VectorDouble();
+    for (double v :
+        new double[] {
+          1, 0, 0, 0, Math.cos(tilt), -Math.sin(tilt), 0, Math.sin(tilt), Math.cos(tilt)
+        }) {
+      direction.add(v);
+    }
+    fixed.setDirection(direction);
+    fixed.setOrigin(vector(10.0, -5.0, 7.0));
+    Euler3DTransform known = new Euler3DTransform();
+    known.setRotation(Math.toRadians(5), 0.0, Math.toRadians(25));
+    known.setTranslation(vector(3.0, -2.0, 1.5));
+    known.setCenter(vector(40.0, 40.0, 40.0));
+
+    Image axial =
+        new Image(new VectorUInt32(new long[] {SIZE, SIZE, SIZE}), PixelIDValueEnum.sitkFloat32);
+    axial.setSpacing(vector(SPACING_MM, SPACING_MM, SPACING_MM));
+    axial.setOrigin(vector(0.0, 0.0, 0.0));
+    Image moving =
+        SimpleITK.resample(fixed, axial, known.getInverse(), InterpolatorEnum.sitkLinear, 0.0);
+
+    RegistrationParameters params =
+        new RegistrationParameters(
+            32,
+            1.0,
+            2.0,
+            1.0e-4,
+            200,
+            0.5,
+            new long[] {4, 2, 1},
+            new double[] {2.0, 1.0, 0.0},
+            true,
+            true,
+            true,
+            false);
+    // The geometric centers overlap little here, so that start alone ends far from the truth;
+    // the moments start finds it and has the better metric.
+    double[] m =
+        SimpleItkRigidRegistrationService.registerImages(fixed, moving, params, null, null)
+            .fixedToMoving4x4();
+
+    double[][] points = {{20, 30, 40}, {50, 25, 35}, {35, 55, 45}, {40, 40, 40}};
+    for (double[] p : points) {
+      VectorDouble expected = known.transformPoint(vector(p[0], p[1], p[2]));
+      double[] actual = apply(m, p);
+      assertEquals(expected.get(0), actual[0], 1.5, "x");
+      assertEquals(expected.get(1), actual[1], 1.5, "y");
+      assertEquals(expected.get(2), actual[2], 1.5, "z");
+    }
+  }
+
+  @Test
+  void overlap_is_high_when_aligned_and_zero_when_the_volumes_are_far_apart() {
+    Image fixed = blobs();
+    Image moving = blobs();
+    RegistrationParameters params =
+        new RegistrationParameters(
+            32,
+            1.0,
+            2.0,
+            1.0e-4,
+            200,
+            0.5,
+            new long[] {2, 1},
+            new double[] {1.0, 0.0},
+            true,
+            false);
+    double[] identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    double[] far = {1, 0, 0, 500, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+    assertTrue(
+        SimpleItkRigidRegistrationService.overlapFraction(fixed, moving, params, identity) > 0.95);
+    assertEquals(
+        0.0, SimpleItkRigidRegistrationService.overlapFraction(fixed, moving, params, far), 1e-9);
+  }
+
   /** Puts the blobs in air (-1000), like a head in a CT, keeping their inner gradients. */
   private static Image airAround(Image image) {
     for (int z = 0; z < SIZE; z++) {

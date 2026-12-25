@@ -83,6 +83,10 @@ public class AppLauncher extends WeasisLauncher implements Singleton.SingletonAp
   }
 
   public static void main(String[] argv) throws Exception {
+    var registration = OsirixRegistration.run(argv);
+    if (registration.isPresent()) {
+      System.exit(registration.getAsInt());
+    }
     LOGGER.info(
         "*PERF* JVM start, type:INIT time:{}",
         (System.currentTimeMillis() - ManagementFactory.getRuntimeMXBean().getStartTime()));

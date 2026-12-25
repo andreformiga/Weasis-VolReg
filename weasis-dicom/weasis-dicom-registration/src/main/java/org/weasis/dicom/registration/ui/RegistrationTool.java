@@ -13,8 +13,8 @@ import bibliothek.gui.dock.common.CLocation;
 import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
 import java.awt.event.HierarchyEvent;
-import java.util.Locale;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
@@ -25,8 +25,8 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JProgressBar;
-import javax.swing.JToggleButton;
 import javax.swing.JSpinner;
+import javax.swing.JToggleButton;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -72,7 +72,7 @@ public class RegistrationTool extends PluginTool {
   private final JComboBox<DicomSeries> movingCombo = new JComboBox<>();
   private final JSpinner binsSpinner = new JSpinner(new SpinnerNumberModel(50, 16, 256, 10));
   private final JSpinner samplingSpinner = new JSpinner(new SpinnerNumberModel(15, 1, 100, 5));
-  private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(200, 20, 1000, 25));
+  private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(1000, 20, 3000, 100));
   private final JCheckBox geometryInitCheck =
       new JCheckBox(Messages.getString("init.center"), true);
   private final JCheckBox verifyCheck = new JCheckBox(Messages.getString("verify"), true);
@@ -84,7 +84,8 @@ public class RegistrationTool extends PluginTool {
   private final JButton cancelBtn = new JButton(Messages.getString("cancel"));
   private final JButton resetBtn = new JButton(Messages.getString("reset"));
   private final JToggleButton overlayBtn = new JToggleButton(Messages.getString("overlay"));
-  private final JToggleButton checkerboardBtn = new JToggleButton(Messages.getString("checkerboard"));
+  private final JToggleButton checkerboardBtn =
+      new JToggleButton(Messages.getString("checkerboard"));
   private final JComboBox<RegisteredOverlayColor> overlayColorCombo =
       new JComboBox<>(RegisteredOverlayColor.values());
 
@@ -255,7 +256,10 @@ public class RegistrationTool extends PluginTool {
   private void refreshOverlayButtons() {
     DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
     DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
-    int mode = fixed == null || moving == null ? -1 : FusionController.registeredOverlayMode(fixed, moving);
+    int mode =
+        fixed == null || moving == null
+            ? -1
+            : FusionController.registeredOverlayMode(fixed, moving);
     overlayBtn.setSelected(mode == 0);
     checkerboardBtn.setSelected(mode == CHECKERBOARD_TILES);
   }
@@ -387,6 +391,10 @@ public class RegistrationTool extends PluginTool {
                 statusLabel.setText(Messages.getString("status.discarded"));
                 return;
               }
+              if (hitIterationLimit(result) && !confirmNotConverged()) {
+                statusLabel.setText(Messages.getString("status.discarded"));
+                return;
+              }
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
@@ -403,6 +411,21 @@ public class RegistrationTool extends PluginTool {
           }
         };
     worker.execute();
+  }
+
+  private static boolean hitIterationLimit(RegistrationResult result) {
+    String stop = result.stopConditionDescription();
+    return stop != null && stop.contains("Maximum number of iterations");
+  }
+
+  private boolean confirmNotConverged() {
+    return JOptionPane.showConfirmDialog(
+            this,
+            Messages.getString("not.converged"),
+            Messages.getString("tool.title"),
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.WARNING_MESSAGE)
+        == JOptionPane.OK_OPTION;
   }
 
   private boolean confirmUnreliable(RegistrationResult result) {
