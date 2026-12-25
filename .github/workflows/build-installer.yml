@@ -518,6 +518,42 @@ jobs:
           if (Test-Path $key) { throw "Unregister-OsiriX-links.bat did not remove the osirix key" }
           Write-Host "osirix registration removed"
 
+      # Same engine and definitions as the user's Windows: tells which file a detection names.
+      - name: Scan the Windows files with Microsoft Defender
+        if: matrix.wsystem == 'windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AMProductVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+          Write-Host "Exclusions: $((Get-MpPreference).ExclusionPath -join '; ')"
+          try { Update-MpSignature -ErrorAction Stop; Write-Host "Definitions updated" } catch { Write-Host "Definitions not updated: $_" }
+          Get-MpComputerStatus | Select-Object AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+
+          # Copy outside the workspace and the temp folder, in case they are excluded, and build the
+          # same outer ZIP that the artifact upload produces.
+          $scan = Join-Path $env:USERPROFILE "defender-scan"
+          Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $scan | Out-Null
+          Copy-Item final-dist/* $scan
+          Compress-Archive -Path (Join-Path $scan "*") -DestinationPath (Join-Path $env:USERPROFILE "artifact-like.zip")
+          Move-Item (Join-Path $env:USERPROFILE "artifact-like.zip") $scan
+          $unz = Join-Path $scan "unzipped"
+          Expand-Archive -Path (Get-ChildItem $scan -Filter "*-portable.zip" | Select-Object -First 1).FullName -DestinationPath $unz
+          Get-ChildItem $scan -Recurse -File | Where-Object { $_.Extension -in ".exe", ".dll", ".msi", ".zip", ".bat", ".cmd", ".ps1", ".vbs", ".reg" -and $_.Length -gt 0 } |
+            Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($scan.Length))" } | Out-File (Join-Path $scan "hashes.txt") -Encoding utf8
+          Write-Host "Scripts shipped in the ZIP:"
+          Get-ChildItem $unz -Recurse -File | Where-Object { $_.Extension -in ".bat", ".cmd", ".ps1", ".vbs", ".reg", ".js", ".hta" } | ForEach-Object { Write-Host $_.FullName }
+
+          $mp = Join-Path $env:ProgramFiles "Windows Defender/MpCmdRun.exe"
+          & $mp -Scan -ScanType 3 -File $scan -DisableRemediation
+          Write-Host "MpCmdRun exit code: $LASTEXITCODE"
+          Write-Host "--- Threat detections"
+          Get-MpThreatDetection | Format-List ThreatID, ProcessName, Resources, InitialDetectionTime
+          Get-MpThreat | Format-List ThreatID, ThreatName, SeverityID, IsActive
+          Write-Host "--- Hashes"
+          Get-Content (Join-Path $scan "hashes.txt")
+
       - name: Add checksum sha256 file
         shell: bash
         run: |
