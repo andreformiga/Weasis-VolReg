@@ -477,7 +477,10 @@ jobs:
           $server = $null
           try {
             $reg = Start-Process -FilePath $exe -ArgumentList "--register-osirix-links" -Wait -PassThru
-            if ($reg.ExitCode -ne 0) { throw "Weasis.exe --register-osirix-links failed with exit code $($reg.ExitCode)" }
+            if ($reg.ExitCode -ne 0) {
+              Get-ChildItem (Join-Path $root.FullName "portable-data") -Recurse -Filter "boot.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 40 }
+              throw "Weasis.exe --register-osirix-links failed with exit code $($reg.ExitCode)"
+            }
             $cmdValue = (Get-ItemProperty "$key\shell\open\command")."(default)"
             Write-Host "Registered command: $cmdValue"
             if ($cmdValue -ne "`"$exe`" `"%1`"") { throw "Unexpected osirix command: $cmdValue" }
