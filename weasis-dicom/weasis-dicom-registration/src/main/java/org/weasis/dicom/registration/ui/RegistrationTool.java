@@ -13,8 +13,8 @@ import bibliothek.gui.dock.common.CLocation;
 import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
 import java.awt.event.HierarchyEvent;
-import java.util.Locale;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
@@ -25,8 +25,8 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JProgressBar;
-import javax.swing.JToggleButton;
 import javax.swing.JSpinner;
+import javax.swing.JToggleButton;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -84,7 +84,8 @@ public class RegistrationTool extends PluginTool {
   private final JButton cancelBtn = new JButton(Messages.getString("cancel"));
   private final JButton resetBtn = new JButton(Messages.getString("reset"));
   private final JToggleButton overlayBtn = new JToggleButton(Messages.getString("overlay"));
-  private final JToggleButton checkerboardBtn = new JToggleButton(Messages.getString("checkerboard"));
+  private final JToggleButton checkerboardBtn =
+      new JToggleButton(Messages.getString("checkerboard"));
   private final JComboBox<RegisteredOverlayColor> overlayColorCombo =
       new JComboBox<>(RegisteredOverlayColor.values());
 
@@ -255,7 +256,10 @@ public class RegistrationTool extends PluginTool {
   private void refreshOverlayButtons() {
     DicomSeries fixed = (DicomSeries) fixedCombo.getSelectedItem();
     DicomSeries moving = (DicomSeries) movingCombo.getSelectedItem();
-    int mode = fixed == null || moving == null ? -1 : FusionController.registeredOverlayMode(fixed, moving);
+    int mode =
+        fixed == null || moving == null
+            ? -1
+            : FusionController.registeredOverlayMode(fixed, moving);
     overlayBtn.setSelected(mode == 0);
     checkerboardBtn.setSelected(mode == CHECKERBOARD_TILES);
   }

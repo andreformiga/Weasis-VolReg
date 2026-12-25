@@ -148,11 +148,14 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
             probePoints(fixedImage), first.fixedToMoving4x4(), second.fixedToMoving4x4());
     LOGGER.info(
         "Two independent starts differ by up to {} mm", String.format("%.2f", disagreement));
+    // A start can end in a wrong local optimum (for example when the two volumes overlap little
+    // at the geometric centers): the lower metric is the better alignment.
+    Outcome best = second.metricValue() < first.metricValue() ? second : first;
     return new Outcome(
-        first.fixedToMoving4x4(),
-        first.metricValue(),
-        first.iterations(),
-        first.stopCondition(),
+        best.fixedToMoving4x4(),
+        best.metricValue(),
+        best.iterations(),
+        best.stopCondition(),
         disagreement);
   }
 
