@@ -42,10 +42,7 @@ import org.weasis.core.api.media.data.MediaElement;
 import org.weasis.core.api.media.data.MediaReader;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.TagW;
-import org.weasis.core.api.net.ClosableURLConnection;
-import org.weasis.core.api.net.NetworkUtil;
 import org.weasis.core.api.net.URIUtils;
-import org.weasis.core.api.net.URLParameters;
 import org.weasis.core.util.FileUtil;
 import org.weasis.core.util.StringUtil;
 import org.weasis.dicom.explorer.DicomModel;
@@ -244,45 +241,20 @@ public class DicomZipMediaIO implements MediaReader<MediaElement> {
 
   /** Downloads a DICOM ZIP (or a single DICOM file) from an URI in the background and opens it. */
   public static void loadDicomZip(String uri, DicomModel dicomModel) {
-    if (!StringUtil.hasText(uri)) {
-      return;
+    if (StringUtil.hasText(uri)) {
+      new DicomDownloadTask(uri, dicomModel).start();
     }
-    DicomModel.LOADING_EXECUTOR.execute(() -> downloadAndOpen(uri, dicomModel));
   }
 
-  private static void downloadAndOpen(String uri, DicomModel dicomModel) {
-    // The URI may carry an access code: only its host is logged.
-    String host = hostOf(uri);
-    Path file = null;
-    try {
-      URI u = new URI(uri);
-      if ("file".equals(u.getScheme())) { // NON-NLS
-        file = URIUtils.toFile(u).toPath();
-      } else {
-        file = Files.createTempFile(AppProperties.APP_TEMP_DIR, "dicom_", ".zip"); // NON-NLS
-        try (ClosableURLConnection urlConnection =
-            NetworkUtil.getUrlConnection(u.toURL(), URLParameters.DEFAULT)) {
-          FileUtil.writeStreamWithIOException(urlConnection.getInputStream(), file);
-        }
-      }
-    } catch (Exception e) {
-      LOGGER.error("Cannot download the DICOM ZIP from {}", host, e);
-      showError(Messages.getString("DicomZip.download.error") + " " + host);
-      return;
-    }
-    openDownloaded(file, host, dicomModel);
-  }
-
-  private static void openDownloaded(Path file, String host, DicomModel dicomModel) {
+  /** Opens a downloaded file; called from a background thread. */
+  static void openDownloaded(Path file, String host, DicomModel dicomModel) {
     switch (detectContent(file)) {
       case ZIP ->
-          GuiExecutor.execute(
-              () ->
-                  loadDicomZip(
-                      file.toFile(),
-                      dicomModel,
-                      OpeningViewer.ALL_PATIENTS,
-                      GuiUtils.getUICore().getApplicationWindow()));
+          loadDicomZip(
+              file.toFile(),
+              dicomModel,
+              OpeningViewer.ALL_PATIENTS,
+              GuiUtils.getUICore().getApplicationWindow());
       case DICOM -> {
         Path dcm = file.resolveSibling(file.getFileName().toString().replace(".zip", ".dcm"));
         try {
@@ -330,7 +302,7 @@ public class DicomZipMediaIO implements MediaReader<MediaElement> {
     return Content.OTHER;
   }
 
-  private static String hostOf(String uri) {
+  static String hostOf(String uri) {
     try {
       String host = new URI(uri).getHost();
       return host == null ? "" : host;
@@ -339,7 +311,7 @@ public class DicomZipMediaIO implements MediaReader<MediaElement> {
     }
   }
 
-  private static void showError(String message) {
+  static void showError(String message) {
     GuiExecutor.execute(
         () ->
             JOptionPane.showMessageDialog(
