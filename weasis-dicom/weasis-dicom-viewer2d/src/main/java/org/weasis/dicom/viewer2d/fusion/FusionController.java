@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.swing.SwingUtilities;
 import org.dcm4che3.data.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -136,12 +137,16 @@ public final class FusionController {
       MediaSeries<DicomImageElement> baseSeries,
       MediaSeries<DicomImageElement> overlaySeries,
       double[] matrix) {
-    List<ViewCanvas<DicomImageElement>> views =
-        targetViews().stream().filter(view -> resolveSourceSeries(view) == baseSeries).toList();
+    List<ViewCanvas<DicomImageElement>> views = viewsShowing(targetViews(), baseSeries);
+    var manager = EventManager.getInstance();
+    // The registration takes a while: the selected pane may no longer be the fixed one
     if (views.isEmpty()) {
+      views = viewsShowing(containerViews(), baseSeries);
+    }
+    if (views.isEmpty()) {
+      LOGGER.warn("No view shows the fixed series, the registered pair is not displayed");
       return;
     }
-    var manager = EventManager.getInstance();
     if (manager.getSelectedView2dContainer() instanceof View2dContainer container
         && views.getFirst() instanceof View2d fixedView) {
       var movingView =
@@ -161,17 +166,19 @@ public final class FusionController {
         reconstructComparison(container, fixedView, movingView, baseSeries, overlaySeries, matrix);
         return;
       }
-      if (openSecondPane(container, baseSeries)
-          && container.getSelectedViewCanvas() != null
-          && viewOf(container, baseSeries) instanceof View2d fixedAfterLayout
-          && otherPaneView(container, fixedAfterLayout) != null) {
-        reconstructComparison(
-            container,
-            fixedAfterLayout,
-            otherPaneView(container, fixedAfterLayout),
-            baseSeries,
-            overlaySeries,
-            matrix);
+      if (openSecondPane(container, baseSeries)) {
+        if (reconstructInSecondPane(container, baseSeries, overlaySeries, matrix)) {
+          return;
+        }
+        // The new layout may not have settled yet: look again once the events in the queue ran
+        final var shown = views;
+        SwingUtilities.invokeLater(
+            () -> {
+              if (!reconstructInSecondPane(container, baseSeries, overlaySeries, matrix)) {
+                LOGGER.warn("The second pane is not ready, the registered overlay is shown");
+                showOverlay(shown, overlaySeries, matrix, 0);
+              }
+            });
         return;
       }
     }
@@ -268,6 +275,27 @@ public final class FusionController {
                 == overlaySeries);
   }
 
+  private static boolean reconstructInSecondPane(
+      View2dContainer container,
+      MediaSeries<DicomImageElement> baseSeries,
+      MediaSeries<DicomImageElement> overlaySeries,
+      double[] matrix) {
+    if (container.getSelectedViewCanvas() != null
+        && viewOf(container, baseSeries) instanceof View2d fixedAfterLayout
+        && otherPaneView(container, fixedAfterLayout)
+            instanceof ViewCanvas<DicomImageElement> other) {
+      reconstructComparison(container, fixedAfterLayout, other, baseSeries, overlaySeries, matrix);
+      return true;
+    }
+    return false;
+  }
+
+  /** The views among the given ones that show the series, or its MPR planes. */
+  static List<ViewCanvas<DicomImageElement>> viewsShowing(
+      List<ViewCanvas<DicomImageElement>> views, MediaSeries<DicomImageElement> series) {
+    return views.stream().filter(view -> resolveSourceSeries(view) == series).toList();
+  }
+
   private static void showOverlay(
       List<ViewCanvas<DicomImageElement>> views,
       MediaSeries<DicomImageElement> overlaySeries,
@@ -349,28 +377,49 @@ public final class FusionController {
                         LOGGER.warn("Cannot reconstruct the moving series", failure);
                         return;
                       }
-                      if (manager.getSelectedView2dContainer() != container
-                          || !container.getView2ds().containsAll(List.of(fixedView, movingView))
-                          || fixedView.getSeries() != fixed
-                          || movingView.getSeries() != previousSeries
+                      // The user may have clicked elsewhere while the volume was built, and a
+                      // layout change replaces the views: look them up again by their series.
+                      var panes = container.getView2ds();
+                      View2d fixedNow =
+                          panes.contains(fixedView)
+                              ? fixedView
+                              : viewsShowing(panes, fixed).stream()
+                                  .filter(View2d.class::isInstance)
+                                  .map(View2d.class::cast)
+                                  .findFirst()
+                                  .orElse(null);
+                      ViewCanvas<DicomImageElement> movingNow =
+                          panes.contains(movingView)
+                              ? movingView
+                              : panes.stream()
+                                  .filter(v -> v != fixedNow && v.getSeries() == previousSeries)
+                                  .findFirst()
+                                  .orElse(null);
+                      if (fixedNow == null
+                          || movingNow == null
+                          || resolveSourceSeries(fixedNow) != fixed
+                          || movingNow.getSeries() != previousSeries
                           || !java.util.Arrays.equals(
                               matrix, getRegisteredTransform(fixed, moving))) {
+                        LOGGER.warn(
+                            "The panes changed while the moving series was reconstructed, it is"
+                                + " not shown");
                         return;
                       }
-                      var fixedImage = fixedView.getImage();
+                      var fixedImage = fixedNow.getImage();
                       var location =
                           fixedImage == null ? null : fixedImage.getTagValue(TagW.SlicePosition);
                       var first =
                           location instanceof Double pos
                               ? reconstruction.getNearestImage(pos, 0, null, null)
                               : null;
-                      var display = fixedView.getDisplayOpManager();
+                      var display = fixedNow.getDisplayOpManager();
                       display.setParamValue(
                           FusionOp.OP_NAME, FusionOp.P_FUSION_ENABLED, Boolean.FALSE);
-                      fixedView.getImageLayer().updateDisplayOperations();
-                      movingView.setSeries(reconstruction, first);
+                      fixedNow.getImageLayer().updateDisplayOperations();
+                      movingNow.setSeries(reconstruction, first);
                       manager.updateComponentsListener(container.getSelectedViewCanvas());
-                      RegisteredMpr.open(manager, container, fixedView, movingView);
+                      RegisteredMpr.open(manager, container, fixedNow, movingNow);
                     }));
   }
 
