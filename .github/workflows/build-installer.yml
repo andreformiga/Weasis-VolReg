@@ -399,7 +399,10 @@ jobs:
           cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
           mkdir -p "$PORTABLE/portable-data"
           # Optional per-user registration of osirix:// links (no administrator rights needed).
-          cp weasis-distributions/script/resources/windows/portable/*.bat "$PORTABLE/"
+          # cmd.exe needs CRLF for labels and goto, whatever the checkout converted.
+          for bat in weasis-distributions/script/resources/windows/portable/*.bat; do
+            sed 's/\r$//; s/$/\r/' "$bat" > "$PORTABLE/$(basename "$bat")"
+          done
           # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
           for cfg in "$PORTABLE"/app/*.cfg; do
             sed -i 's|^\[JavaOptions\]\r\?$|&\njava-options=-Duser.home=$ROOTDIR\\portable-data|' "$cfg"
