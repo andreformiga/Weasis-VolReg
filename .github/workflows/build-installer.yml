@@ -398,11 +398,6 @@ jobs:
           mkdir -p "$PORTABLE"
           cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
           mkdir -p "$PORTABLE/portable-data"
-          # Optional per-user registration of osirix:// links (no administrator rights needed).
-          # cmd.exe needs CRLF for labels and goto, whatever the checkout converted.
-          for bat in "${{ env.WEASIS_SCRIPT }}"/resources/windows/portable/*.bat; do
-            sed 's/\r$//; s/$/\r/' "$bat" > "$PORTABLE/$(basename "$bat")"
-          done
           # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
           for cfg in "$PORTABLE"/app/*.cfg; do
             sed -i 's|^\[JavaOptions\]\r\?$|&\njava-options=-Duser.home=$ROOTDIR\\portable-data|' "$cfg"
@@ -425,7 +420,6 @@ jobs:
           $exe = Join-Path $root.FullName "${{ env.NAME }}.exe"
           if (-not (Test-Path $exe)) { throw "Missing ${{ env.NAME }}.exe" }
           if (-not (Test-Path (Join-Path $root.FullName "portable-data"))) { throw "Missing portable-data folder" }
-          if (-not (Test-Path (Join-Path $root.FullName "Register-OsiriX-links.bat"))) { throw "Missing Register-OsiriX-links.bat" }
           if (-not (Select-String -Path (Join-Path $root.FullName "app/${{ env.NAME }}.cfg") -Pattern 'Duser.home=\$ROOTDIR.portable-data' -Quiet)) { throw "Missing user.home option in ${{ env.NAME }}.cfg" }
           $reg = Get-ChildItem $root.FullName -Recurse -File | Where-Object { $_.Name -like "weasis-dicom-registration*" } | Select-Object -First 1
           if (-not $reg) {
@@ -482,7 +476,8 @@ jobs:
           python (Resolve-Path "${{ env.WEASIS_SCRIPT }}/resources/windows/portable/make-synthetic-dicom-zip.py") (Join-Path $web "exam.zip")
           $server = $null
           try {
-            cmd /c "`"$($root.FullName)\Register-OsiriX-links.bat`" < nul"
+            $reg = Start-Process -FilePath $exe -ArgumentList "--register-osirix-links" -Wait -PassThru
+            if ($reg.ExitCode -ne 0) { throw "Weasis.exe --register-osirix-links failed with exit code $($reg.ExitCode)" }
             $cmdValue = (Get-ItemProperty "$key\shell\open\command")."(default)"
             Write-Host "Registered command: $cmdValue"
             if ($cmdValue -ne "`"$exe`" `"%1`"") { throw "Unexpected osirix command: $cmdValue" }
@@ -513,9 +508,9 @@ jobs:
             if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
             # Stop only the Weasis processes started from the extracted folder.
             Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root.FullName) } | Stop-Process -Force -ErrorAction SilentlyContinue
-            cmd /c "`"$($root.FullName)\Unregister-OsiriX-links.bat`" < nul"
+            Start-Process -FilePath $exe -ArgumentList "--unregister-osirix-links" -Wait
           }
-          if (Test-Path $key) { throw "Unregister-OsiriX-links.bat did not remove the osirix key" }
+          if (Test-Path $key) { throw "--unregister-osirix-links did not remove the osirix key" }
           Write-Host "osirix registration removed"
 
       # Same engine and definitions as the user's Windows: tells which file a detection names.
