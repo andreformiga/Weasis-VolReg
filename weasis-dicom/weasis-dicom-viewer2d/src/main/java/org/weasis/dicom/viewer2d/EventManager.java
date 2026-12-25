@@ -124,6 +124,7 @@ import org.weasis.dicom.viewer2d.fusion.FusionWindow;
 import org.weasis.dicom.viewer2d.fusion.FusionWindowListener;
 import org.weasis.dicom.viewer2d.mip.MipMenu;
 import org.weasis.dicom.viewer2d.mip.MipView;
+import org.weasis.dicom.viewer2d.mpr.FreeRotationSpeed;
 import org.weasis.dicom.viewer2d.mpr.MprAxis;
 import org.weasis.dicom.viewer2d.mpr.MprContainer;
 import org.weasis.dicom.viewer2d.mpr.MprController;
@@ -270,6 +271,11 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
 
       WProperties.setProperty(options, View2d.P_CROSSHAIR_MODE, prefNode, "1");
       WProperties.setProperty(options, View2d.P_CROSSHAIR_CENTER_GAP, prefNode, "40");
+      WProperties.setProperty(
+          options,
+          FreeRotationSpeed.PROPERTY,
+          prefNode,
+          Integer.toString(FreeRotationSpeed.DEFAULT_PERCENT));
     }
 
     initializeParameters();
@@ -1737,6 +1743,10 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
           prefNode,
           View2d.P_CROSSHAIR_CENTER_GAP,
           options.getIntProperty(View2d.P_CROSSHAIR_CENTER_GAP, 40));
+      BundlePreferences.putIntPreferences(
+          prefNode,
+          FreeRotationSpeed.PROPERTY,
+          options.getIntProperty(FreeRotationSpeed.PROPERTY, FreeRotationSpeed.DEFAULT_PERCENT));
 
       Preferences containerNode =
           prefs.node(View2dContainer.UI.clazz.getSimpleName().toLowerCase());

@@ -84,7 +84,6 @@ public class MprController
       Toolkit.getDefaultToolkit().createCustomCursor(cursorImg, new Point(0, 0), "invisibleCursor");
 
   private static final int PIX_TOLERANCE = 7;
-  private static final double FREE_ROTATION_DEGREES_PER_PIXEL = 0.4;
   private Volume<?, ?> volume;
   private final List<SegSpecialElement> segElements = new ArrayList<>();
   private final List<SegmentationVolume> segVolumes = new ArrayList<>();
@@ -681,7 +680,11 @@ public class MprController
 
   private void dragFreeRotation(MouseEvent e, MprView view) {
     e.consume();
-    double step = Math.toRadians(FREE_ROTATION_DEGREES_PER_PIXEL);
+    int percent =
+        EventManager.getInstance()
+            .getOptions()
+            .getIntProperty(FreeRotationSpeed.PROPERTY, FreeRotationSpeed.DEFAULT_PERCENT);
+    double step = Math.toRadians(FreeRotationSpeed.degreesPerPixel(percent, e.getModifiersEx()));
     double dx = e.getX() - freeRotationLast.x;
     double dy = e.getY() - freeRotationLast.y;
     freeRotationLast = e.getPoint();
