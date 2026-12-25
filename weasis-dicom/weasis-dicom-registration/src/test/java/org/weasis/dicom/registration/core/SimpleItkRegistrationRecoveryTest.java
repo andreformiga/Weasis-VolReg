@@ -213,6 +213,31 @@ class SimpleItkRegistrationRecoveryTest {
     }
   }
 
+  @Test
+  void overlap_is_high_when_aligned_and_zero_when_the_volumes_are_far_apart() {
+    Image fixed = blobs();
+    Image moving = blobs();
+    RegistrationParameters params =
+        new RegistrationParameters(
+            32,
+            1.0,
+            2.0,
+            1.0e-4,
+            200,
+            0.5,
+            new long[] {2, 1},
+            new double[] {1.0, 0.0},
+            true,
+            false);
+    double[] identity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    double[] far = {1, 0, 0, 500, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+    assertTrue(
+        SimpleItkRigidRegistrationService.overlapFraction(fixed, moving, params, identity) > 0.95);
+    assertEquals(
+        0.0, SimpleItkRigidRegistrationService.overlapFraction(fixed, moving, params, far), 1e-9);
+  }
+
   /** Puts the blobs in air (-1000), like a head in a CT, keeping their inner gradients. */
   private static Image airAround(Image image) {
     for (int z = 0; z < SIZE; z++) {

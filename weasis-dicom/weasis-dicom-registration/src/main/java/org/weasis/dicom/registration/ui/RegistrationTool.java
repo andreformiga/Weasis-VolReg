@@ -72,7 +72,7 @@ public class RegistrationTool extends PluginTool {
   private final JComboBox<DicomSeries> movingCombo = new JComboBox<>();
   private final JSpinner binsSpinner = new JSpinner(new SpinnerNumberModel(50, 16, 256, 10));
   private final JSpinner samplingSpinner = new JSpinner(new SpinnerNumberModel(15, 1, 100, 5));
-  private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(200, 20, 1000, 25));
+  private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(1000, 20, 3000, 100));
   private final JCheckBox geometryInitCheck =
       new JCheckBox(Messages.getString("init.center"), true);
   private final JCheckBox verifyCheck = new JCheckBox(Messages.getString("verify"), true);
@@ -391,6 +391,10 @@ public class RegistrationTool extends PluginTool {
                 statusLabel.setText(Messages.getString("status.discarded"));
                 return;
               }
+              if (hitIterationLimit(result) && !confirmNotConverged()) {
+                statusLabel.setText(Messages.getString("status.discarded"));
+                return;
+              }
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
@@ -407,6 +411,21 @@ public class RegistrationTool extends PluginTool {
           }
         };
     worker.execute();
+  }
+
+  private static boolean hitIterationLimit(RegistrationResult result) {
+    String stop = result.stopConditionDescription();
+    return stop != null && stop.contains("Maximum number of iterations");
+  }
+
+  private boolean confirmNotConverged() {
+    return JOptionPane.showConfirmDialog(
+            this,
+            Messages.getString("not.converged"),
+            Messages.getString("tool.title"),
+            JOptionPane.OK_CANCEL_OPTION,
+            JOptionPane.WARNING_MESSAGE)
+        == JOptionPane.OK_OPTION;
   }
 
   private boolean confirmUnreliable(RegistrationResult result) {
