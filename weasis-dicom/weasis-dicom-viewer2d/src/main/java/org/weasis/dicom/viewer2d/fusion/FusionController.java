@@ -36,6 +36,7 @@ import org.weasis.dicom.codec.HiddenSpecialElement;
 import org.weasis.dicom.codec.TagD;
 import org.weasis.dicom.explorer.DicomModel;
 import org.weasis.dicom.viewer2d.EventManager;
+import org.weasis.dicom.viewer2d.Messages;
 import org.weasis.dicom.viewer2d.View2d;
 import org.weasis.dicom.viewer2d.View2dContainer;
 import org.weasis.dicom.viewer2d.mpr.MprView;
@@ -177,6 +178,7 @@ public final class FusionController {
               if (!reconstructInSecondPane(container, baseSeries, overlaySeries, matrix)) {
                 LOGGER.warn("The second pane is not ready, the registered overlay is shown");
                 showOverlay(shown, overlaySeries, matrix, 0);
+                warnNotReconstructed(container);
               }
             });
         return;
@@ -273,6 +275,15 @@ public final class FusionController {
         && (overlaySeries == null
             || disOp.getParamValue(FusionOp.OP_NAME, FusionOp.P_FUSION_SERIES).orElse(null)
                 == overlaySeries);
+  }
+
+  /** Tells the user that the moving series is not reconstructed, so slices may not match. */
+  private static void warnNotReconstructed(View2dContainer container) {
+    javax.swing.JOptionPane.showMessageDialog(
+        container,
+        Messages.getString("fusion.not.reconstructed"),
+        Messages.getString("fusion.registration"),
+        javax.swing.JOptionPane.WARNING_MESSAGE);
   }
 
   private static boolean reconstructInSecondPane(
@@ -375,6 +386,7 @@ public final class FusionController {
                       var manager = EventManager.getInstance();
                       if (failure != null || reconstruction == null) {
                         LOGGER.warn("Cannot reconstruct the moving series", failure);
+                        warnNotReconstructed(container);
                         return;
                       }
                       // The user may have clicked elsewhere while the volume was built, and a
@@ -404,6 +416,7 @@ public final class FusionController {
                         LOGGER.warn(
                             "The panes changed while the moving series was reconstructed, it is"
                                 + " not shown");
+                        warnNotReconstructed(container);
                         return;
                       }
                       var fixedImage = fixedNow.getImage();
