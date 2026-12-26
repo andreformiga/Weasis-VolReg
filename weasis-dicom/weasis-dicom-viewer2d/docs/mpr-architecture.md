@@ -197,6 +197,7 @@ After a registration, `RegisteredMpr` opens the fixed series and the moving seri
 `MprController.link` joins their controllers: `fireCrossHairChanged` copies the center, rotation and per-plane offsets to the other one, so a tilt, scroll or move on either plane shows the same physical plane in both.
 The registration matrix is already applied in the reconstruction, so the two volumes share one grid and the same rotation means the same physical plane.
 Only volumes with the same slice size are linked.
+While the crosshair tool is the left mouse action, the planes of a linked pair show the crosshair (`MprController.setCrosshairTool`), and a click moves it in both planes; any other left action hides it again.
 
 ## Scroll step and zoom link of in-place planes
 

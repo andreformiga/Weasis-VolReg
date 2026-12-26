@@ -131,6 +131,7 @@ import org.weasis.dicom.viewer2d.KOComponentFactory.KOViewButton.eState;
 import org.weasis.dicom.viewer2d.fusion.FusionController;
 import org.weasis.dicom.viewer2d.fusion.FusionOp;
 import org.weasis.dicom.viewer2d.fusion.FusionScaleDragHandler;
+import org.weasis.dicom.viewer2d.fusion.FusionSliceMatcher;
 import org.weasis.dicom.viewer2d.mpr.MprView.Plane;
 import org.weasis.opencv.data.PlanarImage;
 import org.weasis.opencv.op.lut.ByteLut;
@@ -461,14 +462,16 @@ public class View2d extends DefaultView2d<DicomImageElement> {
       Vector3d p3 = Double.isNaN(p.getX()) ? null : sliceGeometry.getPosition(p);
       if (view2ds != null && p3 != null) {
         Map<String, Object> actionsInView = selectedView.getActionsInView();
+        MediaSeries<DicomImageElement> selectedSeries = selectedView.getSeries();
         for (ViewCanvas<DicomImageElement> v : view2ds) {
           MediaSeries<DicomImageElement> s = v.getSeries();
           ViewSynchData synchData = (ViewSynchData) v.getActionValue(ActionW.SYNCH_LINK.cmd());
           if (s == null) {
             continue;
           }
+          Vector3d position = crosshairPosition(p3, fruid, selectedSeries, s);
           if (v instanceof View2d view2d
-              && fruid.equals(TagD.getTagValue(s, Tag.FrameOfReferenceUID))
+              && position != null
               && v != selectedView
               && synchData != null
               && synchData.isAutoSynchActivated()) {
@@ -477,7 +480,7 @@ public class View2d extends DefaultView2d<DicomImageElement> {
               GeometryOfSlice geometry = imgToUpdate.getSliceGeometry();
               if (geometry != null) {
                 Vector3d vn = VectorUtils.orientNormalToDominantPositiveAxis(geometry.getNormal());
-                double location = vn.dot(p3);
+                double location = vn.dot(position);
                 DicomImageElement img =
                     s.getNearestImage(
                         location,
@@ -501,17 +504,36 @@ public class View2d extends DefaultView2d<DicomImageElement> {
             continue;
           }
           ViewSynchData synchData = (ViewSynchData) v.getActionValue(ActionW.SYNCH_LINK.cmd());
+          Vector3d position = crosshairPosition(p3, fruid, selectedSeries, s);
           if (v instanceof View2d view2d
-              && fruid.equals(TagD.getTagValue(s, Tag.FrameOfReferenceUID))
+              && position != null
               && LangUtil.nullToTrue((Boolean) actionsInView.get(LayerType.CROSSLINES.name()))
               && synchData != null
               && synchData.isAutoSynchActivated()) {
-            view2d.computeCrosshair(p3, p);
+            view2d.computeCrosshair(position, p);
             view2d.repaint();
           }
         }
       }
     }
+  }
+
+  /**
+   * The crosshair position in the frame of the target series: unchanged in the same frame of
+   * reference, mapped through the registration for a series registered to the selected one, else
+   * null.
+   */
+  private static Vector3d crosshairPosition(
+      Vector3d p3,
+      String fruid,
+      MediaSeries<DicomImageElement> selectedSeries,
+      MediaSeries<DicomImageElement> target) {
+    if (fruid.equals(TagD.getTagValue(target, Tag.FrameOfReferenceUID))) {
+      return p3;
+    }
+    return selectedSeries == null
+        ? null
+        : FusionSliceMatcher.mapRegisteredPosition(p3, selectedSeries, target);
   }
 
   void setPresentationState(Object val, boolean newImage) {

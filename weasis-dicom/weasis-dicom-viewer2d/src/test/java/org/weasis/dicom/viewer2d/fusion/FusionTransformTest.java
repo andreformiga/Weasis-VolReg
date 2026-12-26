@@ -10,6 +10,8 @@
 package org.weasis.dicom.viewer2d.fusion;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -73,6 +75,25 @@ class FusionTransformTest {
       assertSame(
           fixedImage,
           FusionSliceMatcher.findRegisteredSlice(movingImage, moving, fixed, null, null));
+    }
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void mapsCrosshairPositionThroughTheRegistrationInBothDirections() {
+    MediaSeries<DicomImageElement> fixed = mock(MediaSeries.class);
+    MediaSeries<DicomImageElement> moving = mock(MediaSeries.class);
+    MediaSeries<DicomImageElement> other = mock(MediaSeries.class);
+    var point = new Vector3d(1, 2, 3);
+    try (var registry = mockStatic(FusionController.class)) {
+      registry
+          .when(() -> FusionController.getRegisteredTransform(fixed, moving))
+          .thenReturn(new double[] {1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 7, 0, 0, 0, 1});
+      assertEquals(
+          new Vector3d(6, 2, 10), FusionSliceMatcher.mapRegisteredPosition(point, fixed, moving));
+      assertEquals(
+          new Vector3d(-4, 2, -4), FusionSliceMatcher.mapRegisteredPosition(point, moving, fixed));
+      assertNull(FusionSliceMatcher.mapRegisteredPosition(point, fixed, other));
     }
   }
 
