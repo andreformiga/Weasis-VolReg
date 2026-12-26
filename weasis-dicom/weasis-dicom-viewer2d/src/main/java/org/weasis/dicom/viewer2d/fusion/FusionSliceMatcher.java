@@ -116,7 +116,12 @@ public final class FusionSliceMatcher {
       matrix = FusionController.getRegisteredTransform(targetSeries, sourceSeries);
     }
     if (matrix == null) {
-      return null;
+      var byFrames = FusionController.getTransformBetweenFrames(sourceSeries, targetSeries);
+      if (byFrames == null) {
+        return null;
+      }
+      matrix = byFrames.matrix();
+      reverse = byFrames.reverse();
     }
     // Registration stores row-major LPS matrices, while JOML reads column-major arrays.
     Matrix4d transform = new Matrix4d().set(matrix).transpose();
