@@ -36,10 +36,10 @@ public class RegistrationToolBarFactory implements InsertableFactory {
                 tool.showStatus(text);
               }
             },
-            (fixed, moving) -> {
+            (fixed, movings) -> {
               RegistrationTool tool = RegistrationTool.getInstance();
               if (tool != null) {
-                tool.registerPair(fixed, moving);
+                tool.registerPairs(fixed, movings);
               }
             });
     toolBar.setOnPickStart(
