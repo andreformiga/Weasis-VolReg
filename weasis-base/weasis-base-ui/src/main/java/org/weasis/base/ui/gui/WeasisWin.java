@@ -1273,6 +1273,7 @@ public class WeasisWin {
 
   private void updateTitle() {
     String title = AppProperties.WEASIS_NAME + " v" + AppProperties.WEASIS_VERSION; // NON-NLS
+    title += TestBuildLabel.suffix();
     if (IdentityMask.isSessionMasking()) {
       title += " — " + MaskingIndicator.label(IdentityMask.sessionProfile());
     }
