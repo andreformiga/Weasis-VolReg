@@ -11,10 +11,10 @@ package org.weasis.dicom.registration.ui;
 
 import java.util.Hashtable;
 import org.osgi.service.component.annotations.Component;
-import org.weasis.dicom.viewer2d.EventManager;
-import org.weasis.dicom.viewer2d.mpr.MprToolBar;
 import org.weasis.core.api.gui.Insertable;
 import org.weasis.core.api.gui.InsertableFactory;
+import org.weasis.dicom.viewer2d.EventManager;
+import org.weasis.dicom.viewer2d.mpr.MprToolBar;
 
 /** Adds the {@link RegistrationToolBar} to the 2D and MPR viewer containers. */
 @Component(
@@ -29,19 +29,19 @@ public class RegistrationToolBarFactory implements InsertableFactory {
   public Insertable createInstance(Hashtable<String, Object> properties) {
     var toolBar =
         new RegistrationToolBar(
-        65,
-        text -> {
-          RegistrationTool tool = RegistrationTool.getInstance();
-          if (tool != null) {
-            tool.showStatus(text);
-          }
-        },
-        (fixed, moving) -> {
-          RegistrationTool tool = RegistrationTool.getInstance();
-          if (tool != null) {
-            tool.registerPair(fixed, moving);
-          }
-        });
+            65,
+            text -> {
+              RegistrationTool tool = RegistrationTool.getInstance();
+              if (tool != null) {
+                tool.showStatus(text);
+              }
+            },
+            (fixed, movings) -> {
+              RegistrationTool tool = RegistrationTool.getInstance();
+              if (tool != null) {
+                tool.registerPairs(fixed, movings);
+              }
+            });
     toolBar.setOnPickStart(
         () -> MprToolBar.stopFreeRotation(EventManager.getInstance().getSelectedView2dContainer()));
     return toolBar;
