@@ -29,10 +29,15 @@ import org.weasis.dicom.viewer2d.fusion.FusionCompatibility;
 class RegistrationToolBarTest {
 
   private final List<String> messages = new ArrayList<>();
-  private final List<DicomSeries[]> registered = new ArrayList<>();
+  private final List<List<DicomSeries>> registered = new ArrayList<>();
   private final RegistrationToolBar toolBar =
       new RegistrationToolBar(
-          1, messages::add, (fixed, moving) -> registered.add(new DicomSeries[] {fixed, moving}));
+          1,
+          messages::add,
+          (fixed, movings) -> {
+            registered.add(List.of(fixed));
+            registered.add(movings);
+          });
 
   private JToggleButton button() {
     return Arrays.stream(toolBar.getComponents())
@@ -49,14 +54,12 @@ class RegistrationToolBarTest {
     try (MockedStatic<FusionCompatibility> compat = mockStatic(FusionCompatibility.class)) {
       compat.when(() -> FusionCompatibility.isRegistrationCandidate(any(), any())).thenReturn(true);
       button().doClick();
-      toolBar.pick(a);
+      toolBar.pick(a, false);
       assertTrue(registered.isEmpty());
       assertEquals(Messages.getString("pick.moving"), messages.getLast());
-      toolBar.pick(b);
+      toolBar.pick(b, false);
     }
-    assertEquals(1, registered.size());
-    assertEquals(a, registered.getFirst()[0]);
-    assertEquals(b, registered.getFirst()[1]);
+    assertEquals(List.of(List.of(a), List.of(b)), registered);
     assertFalse(button().isSelected());
   }
 
@@ -64,8 +67,8 @@ class RegistrationToolBarTest {
   void same_series_twice_is_refused() {
     DicomSeries a = mock(DicomSeries.class);
     button().doClick();
-    toolBar.pick(a);
-    toolBar.pick(a);
+    toolBar.pick(a, false);
+    toolBar.pick(a, false);
     assertTrue(registered.isEmpty());
     assertEquals(Messages.getString("pick.same"), messages.getLast());
     assertTrue(button().isSelected());
@@ -75,10 +78,32 @@ class RegistrationToolBarTest {
   void pressing_the_button_again_cancels_the_selection() {
     DicomSeries a = mock(DicomSeries.class);
     button().doClick();
-    toolBar.pick(a);
+    toolBar.pick(a, false);
     button().doClick();
-    toolBar.pick(a);
+    toolBar.pick(a, false);
     assertTrue(registered.isEmpty());
     assertEquals(Messages.getString("pick.canceled"), messages.getLast());
+  }
+
+  @Test
+  void shift_collects_several_moving_series_until_it_is_released() {
+    DicomSeries a = mock(DicomSeries.class);
+    DicomSeries b = mock(DicomSeries.class);
+    DicomSeries c = mock(DicomSeries.class);
+    DicomSeries d = mock(DicomSeries.class);
+    try (MockedStatic<FusionCompatibility> compat = mockStatic(FusionCompatibility.class)) {
+      compat.when(() -> FusionCompatibility.isRegistrationCandidate(any(), any())).thenReturn(true);
+      button().doClick();
+      toolBar.pick(a, false);
+      toolBar.pick(b, true);
+      toolBar.pick(b, true);
+      assertEquals(Messages.getString("pick.same"), messages.getLast());
+      toolBar.pick(c, true);
+      assertTrue(registered.isEmpty());
+      assertTrue(button().isSelected());
+      toolBar.pick(d, false);
+    }
+    assertEquals(List.of(List.of(a), List.of(b, c, d)), registered);
+    assertFalse(button().isSelected());
   }
 }
