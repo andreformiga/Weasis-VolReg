@@ -67,32 +67,60 @@ public final class FusionSliceMatcher {
       MediaSeries<DicomImageElement> targetSeries,
       Filter<DicomImageElement> filter,
       java.util.Comparator<DicomImageElement> comparator) {
-    if ((sourceSeries instanceof RegisteredResliceSeries sourceReslice
-            && sourceReslice.fixed() == targetSeries)
-        || (targetSeries instanceof RegisteredResliceSeries targetReslice
-            && targetReslice.fixed() == sourceSeries)) {
+    if (isReconstructionPair(sourceSeries, targetSeries)) {
       return findMatchingSlice(source, targetSeries, filter, comparator);
     }
-    double[] matrix = FusionController.getRegisteredTransform(sourceSeries, targetSeries);
-    boolean reverse = matrix == null;
-    if (reverse) {
-      matrix = FusionController.getRegisteredTransform(targetSeries, sourceSeries);
-    }
     GeometryOfSlice geometry = source.getSliceGeometry();
-    if (matrix == null || geometry == null) {
+    Matrix4d transform = registeredTransform(sourceSeries, targetSeries);
+    if (transform == null || geometry == null) {
       return null;
     }
     Vector3d center = computeSliceCenter(geometry);
     if (center == null) {
       return null;
     }
-    // Registration stores row-major LPS matrices, while JOML reads column-major arrays.
-    Matrix4d transform = new Matrix4d().set(matrix).transpose();
-    if (reverse) {
-      transform.invert();
-    }
     transform.transformPosition(center);
     return findNearestOverlaySlice(center, targetSeries, filter, comparator);
+  }
+
+  /**
+   * Maps a patient position of the source series to the registered position in the target series,
+   * or returns null when no registration links them. A series reconstructed on the grid of its
+   * fixed series shares its frame, so the position is returned as is.
+   */
+  public static Vector3d mapRegisteredPosition(
+      Vector3d position,
+      MediaSeries<DicomImageElement> sourceSeries,
+      MediaSeries<DicomImageElement> targetSeries) {
+    if (isReconstructionPair(sourceSeries, targetSeries)) {
+      return new Vector3d(position);
+    }
+    Matrix4d transform = registeredTransform(sourceSeries, targetSeries);
+    return transform == null ? null : transform.transformPosition(new Vector3d(position));
+  }
+
+  private static boolean isReconstructionPair(
+      MediaSeries<DicomImageElement> sourceSeries, MediaSeries<DicomImageElement> targetSeries) {
+    return (sourceSeries instanceof RegisteredResliceSeries sourceReslice
+            && sourceReslice.fixed() == targetSeries)
+        || (targetSeries instanceof RegisteredResliceSeries targetReslice
+            && targetReslice.fixed() == sourceSeries);
+  }
+
+  /** Source-to-target transform (LPS), from the matrix stored for either order of the pair. */
+  private static Matrix4d registeredTransform(
+      MediaSeries<DicomImageElement> sourceSeries, MediaSeries<DicomImageElement> targetSeries) {
+    double[] matrix = FusionController.getRegisteredTransform(sourceSeries, targetSeries);
+    boolean reverse = matrix == null;
+    if (reverse) {
+      matrix = FusionController.getRegisteredTransform(targetSeries, sourceSeries);
+    }
+    if (matrix == null) {
+      return null;
+    }
+    // Registration stores row-major LPS matrices, while JOML reads column-major arrays.
+    Matrix4d transform = new Matrix4d().set(matrix).transpose();
+    return reverse ? transform.invert() : transform;
   }
 
   private static Vector3d computeSliceCenter(GeometryOfSlice geometry) {
