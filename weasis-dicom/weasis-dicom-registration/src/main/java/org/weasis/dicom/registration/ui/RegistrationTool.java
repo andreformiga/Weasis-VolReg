@@ -15,6 +15,7 @@ import java.awt.Component;
 import java.awt.event.HierarchyEvent;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
@@ -41,6 +42,7 @@ import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.TagD;
 import org.weasis.dicom.registration.Messages;
 import org.weasis.dicom.registration.api.RegistrationParameters;
+import org.weasis.dicom.registration.api.RegistrationRejectedException;
 import org.weasis.dicom.registration.api.RegistrationResult;
 import org.weasis.dicom.registration.api.VolumeRegistrationService;
 import org.weasis.dicom.viewer2d.EventManager;
@@ -59,6 +61,9 @@ public class RegistrationTool extends PluginTool {
 
   /** Disagreement between the two starts above which the result is considered unreliable. */
   private static final double UNRELIABLE_MM = 3.0;
+
+  /** Two starts this far apart mean that the registration failed, not only that it is shaky. */
+  private static final double FAILED_MM = 20;
 
   private static final int CHECKERBOARD_TILES = 8;
 
@@ -108,7 +113,31 @@ public class RegistrationTool extends PluginTool {
   }
 
   void showStatus(String text) {
+    statusLabel.setToolTipText(null);
     statusLabel.setText(text);
+  }
+
+  /** Shows a long message wrapped in the panel, with the whole text in the tooltip. */
+  private void showWrapped(String text) {
+    String html = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    statusLabel.setText("<html>" + html + "</html>");
+    statusLabel.setToolTipText(text);
+  }
+
+  private String failureText(Throwable error) {
+    Throwable cause =
+        error instanceof ExecutionException && error.getCause() != null ? error.getCause() : error;
+    if (cause instanceof RegistrationRejectedException rejected) {
+      return switch (rejected.getReason()) {
+        case LOW_OVERLAP ->
+            String.format(
+                Messages.getString("rejected.overlap"), Math.round(100 * rejected.getValue()));
+        case POOR_MATCH -> Messages.getString("rejected.mismatch");
+      };
+    }
+    String detail =
+        cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+    return String.format(Messages.getString("status.failed"), detail);
   }
 
   /** Registers the moving series onto the fixed one, showing the panel and its progress. */
@@ -357,7 +386,7 @@ public class RegistrationTool extends PluginTool {
     runBtn.setEnabled(false);
     cancelBtn.setEnabled(true);
     progressBar.setValue(0);
-    statusLabel.setText(Messages.getString("status.running"));
+    showStatus(Messages.getString("status.running"));
 
     SwingWorker<RegistrationResult, Integer> worker =
         new SwingWorker<>() {
@@ -405,8 +434,7 @@ public class RegistrationTool extends PluginTool {
                       result.iterations()));
             } catch (Exception ex) {
               LOGGER.error("3D registration failed", ex);
-              statusLabel.setText(
-                  String.format(Messages.getString("status.failed"), ex.getMessage()));
+              showWrapped(failureText(ex));
             }
           }
         };
@@ -429,13 +457,20 @@ public class RegistrationTool extends PluginTool {
   }
 
   private boolean confirmUnreliable(RegistrationResult result) {
-    return JOptionPane.showConfirmDialog(
+    double mm = result.startDisagreementMm();
+    String key = mm > FAILED_MM ? "unreliable.failed" : "unreliable";
+    String[] options = {Messages.getString("apply.anyway"), Messages.getString("cancel")};
+    // Cancel is the default answer: a wrong registration is worse than none
+    return JOptionPane.showOptionDialog(
             this,
-            String.format(Messages.getString("unreliable"), result.startDisagreementMm()),
+            String.format(Messages.getString(key), mm),
             Messages.getString("tool.title"),
-            JOptionPane.OK_CANCEL_OPTION,
-            JOptionPane.WARNING_MESSAGE)
-        == JOptionPane.OK_OPTION;
+            JOptionPane.DEFAULT_OPTION,
+            JOptionPane.WARNING_MESSAGE,
+            null,
+            options,
+            options[1])
+        == 0;
   }
 
   private boolean confirmOtherPatient() {
