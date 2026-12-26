@@ -10,6 +10,8 @@
 package org.weasis.dicom.registration.core;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -24,10 +26,14 @@ import org.itk.simple.EventEnum;
 import org.itk.simple.Image;
 import org.itk.simple.ImageRegistrationMethod;
 import org.itk.simple.InterpolatorEnum;
+import org.itk.simple.LabelShapeStatisticsImageFilter;
+import org.itk.simple.LabelStatisticsImageFilter;
+import org.itk.simple.PhysicalPointImageSource;
 import org.itk.simple.PixelIDValueEnum;
 import org.itk.simple.SimpleITK;
 import org.itk.simple.StatisticsImageFilter;
 import org.itk.simple.Transform;
+import org.itk.simple.TranslationTransform;
 import org.itk.simple.VectorDouble;
 import org.itk.simple.VectorInt64;
 import org.itk.simple.VectorUInt32;
@@ -129,31 +135,55 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       RegistrationParameters params,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
-    Outcome outcome =
-        registerUnchecked(fixedImage, movingImage, params, progressListener, cancelRequested);
-    double overlap = overlapFraction(fixedImage, movingImage, params, outcome.fixedToMoving4x4());
-    LOGGER.info("Overlap of the fixed volume inside the moving one: {}", overlap);
-    if (overlap < MIN_OVERLAP) {
-      throw new IllegalStateException(
-          String.format(
-              "The registered volumes overlap only %.0f %% of the fixed volume", 100 * overlap));
+    Image fixedMask = params.headMask() ? headMask(fixedImage, params) : null;
+    try {
+      Outcome outcome =
+          registerUnchecked(
+              fixedImage, movingImage, params, fixedMask, progressListener, cancelRequested);
+      double overlap =
+          overlapFraction(fixedImage, movingImage, params, outcome.fixedToMoving4x4(), fixedMask);
+      LOGGER.info("Overlap of the fixed volume inside the moving one: {}", overlap);
+      if (overlap < MIN_OVERLAP) {
+        throw new IllegalStateException(
+            String.format(
+                "The registered volumes overlap only %.0f %% of the fixed volume", 100 * overlap));
+      }
+      return outcome;
+    } finally {
+      if (fixedMask != null) {
+        fixedMask.delete();
+      }
     }
-    return outcome;
+  }
+
+  /** True when the pair is searched from many rotations on the cranium (CT with CT). */
+  static boolean usesCraniumSearch(RegistrationParameters params) {
+    return params.meanSquares() && params.headMask();
+  }
+
+  private static Image headMask(Image image, RegistrationParameters params) {
+    return usesCraniumSearch(params) ? craniumMask(image) : largestBodyMask(image);
+  }
+
+  static double overlapFraction(
+      Image fixedImage, Image movingImage, RegistrationParameters params, double[] m) {
+    return overlapFraction(fixedImage, movingImage, params, m, null);
   }
 
   /**
    * Share of the fixed head mask (or of the whole fixed volume) that maps inside the moving one.
    */
   static double overlapFraction(
-      Image fixedImage, Image movingImage, RegistrationParameters params, double[] m) {
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      double[] m,
+      Image fixedMask) {
     Image fixedCoarse = null;
     Image onesMoving = null;
-    Image inside = null;
     Image mask = null;
     Image maskCoarse = null;
-    Image weighted = null;
     AffineTransform tx = null;
-    StatisticsImageFilter stats = new StatisticsImageFilter();
     try {
       fixedCoarse = SimpleITK.shrink(fixedImage, new VectorUInt32(new long[] {4, 4, 4}));
       Image zero = SimpleITK.multiply(movingImage, 0.0);
@@ -163,11 +193,8 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       tx.setMatrix(
           new VectorDouble(new double[] {m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]}));
       tx.setTranslation(new VectorDouble(new double[] {m[3], m[7], m[11]}));
-      inside =
-          SimpleITK.resample(
-              onesMoving, fixedCoarse, tx, InterpolatorEnum.sitkNearestNeighbor, 0.0);
       if (params.headMask()) {
-        mask = largestBodyMask(fixedImage);
+        mask = fixedMask != null ? fixedMask : headMask(fixedImage, params);
         maskCoarse =
             SimpleITK.cast(
                 SimpleITK.shrink(mask, new VectorUInt32(new long[] {4, 4, 4})),
@@ -178,21 +205,45 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
         maskCoarse = SimpleITK.cast(foreground, PixelIDValueEnum.sitkFloat32);
         foreground.delete();
       }
-      stats.execute(maskCoarse);
-      double total = stats.getSum();
-      weighted =
-          SimpleITK.multiply(SimpleITK.cast(inside, PixelIDValueEnum.sitkFloat32), maskCoarse);
-      stats.execute(weighted);
-      return total <= 0 ? 1.0 : stats.getSum() / total;
+      return insideFraction(maskCoarse, onesMoving, tx);
     } finally {
-      stats.delete();
-      for (var image : new Image[] {fixedCoarse, onesMoving, inside, mask, maskCoarse, weighted}) {
+      for (var image : new Image[] {fixedCoarse, onesMoving, maskCoarse}) {
         if (image != null) {
           image.delete();
         }
       }
+      if (mask != null && mask != fixedMask) {
+        mask.delete();
+      }
       if (tx != null) {
         tx.delete();
+      }
+    }
+  }
+
+  /** Share of the mask (a float image) whose voxels map, through tx, inside the ones image. */
+  private static double insideFraction(Image maskCoarse, Image onesMoving, Transform tx) {
+    StatisticsImageFilter stats = new StatisticsImageFilter();
+    Image inside = null;
+    Image weighted = null;
+    try {
+      stats.execute(maskCoarse);
+      double total = stats.getSum();
+      if (total <= 0) {
+        return 1.0;
+      }
+      inside =
+          SimpleITK.resample(onesMoving, maskCoarse, tx, InterpolatorEnum.sitkNearestNeighbor, 0.0);
+      weighted =
+          SimpleITK.multiply(SimpleITK.cast(inside, PixelIDValueEnum.sitkFloat32), maskCoarse);
+      stats.execute(weighted);
+      return stats.getSum() / total;
+    } finally {
+      stats.delete();
+      for (var image : new Image[] {inside, weighted}) {
+        if (image != null) {
+          image.delete();
+        }
       }
     }
   }
@@ -201,16 +252,23 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       Image fixedImage,
       Image movingImage,
       RegistrationParameters params,
+      Image fixedMask,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
+    if (usesCraniumSearch(params)) {
+      return craniumSearch(
+          fixedImage, movingImage, params, fixedMask, progressListener, cancelRequested);
+    }
     if (!params.verifyWithSecondStart()) {
-      return firstStart(fixedImage, movingImage, params, progressListener, cancelRequested);
+      return firstStart(
+          fixedImage, movingImage, params, fixedMask, progressListener, cancelRequested);
     }
     Outcome first =
         firstStart(
             fixedImage,
             movingImage,
             params,
+            fixedMask,
             progress -> reportProgress(progressListener, progress / 2),
             cancelRequested);
     Outcome second =
@@ -221,6 +279,8 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
             !params.alignGeometryCenters(),
             2,
             null,
+            null,
+            fixedMask,
             progress -> reportProgress(progressListener, 0.5 + progress / 2),
             cancelRequested);
     double disagreement =
@@ -243,6 +303,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       Image fixedImage,
       Image movingImage,
       RegistrationParameters params,
+      Image fixedMask,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
     if (!params.multiStart()) {
@@ -253,10 +314,13 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           params.alignGeometryCenters(),
           1,
           null,
+          null,
+          fixedMask,
           progressListener,
           cancelRequested);
     }
-    return bestOfRotations(fixedImage, movingImage, params, progressListener, cancelRequested);
+    return bestOfRotations(
+        fixedImage, movingImage, params, fixedMask, progressListener, cancelRequested);
   }
 
   /** Candidate initial rotations: pitch about X and yaw about Z, in degrees. */
@@ -273,9 +337,10 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       Image fixedImage,
       Image movingImage,
       RegistrationParameters params,
+      Image fixedMask,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
-    List<double[]> ranked = rankRotations(fixedImage, movingImage, params);
+    List<double[]> ranked = rankRotations(fixedImage, movingImage, params, fixedMask);
     Outcome best = null;
     for (int i = 0; i < ranked.size(); i++) {
       double base = (double) i / ranked.size();
@@ -288,6 +353,8 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
               params.alignGeometryCenters(),
               1,
               rotation,
+              null,
+              fixedMask,
               progress -> reportProgress(progressListener, base + progress / ranked.size()),
               cancelRequested);
       LOGGER.info(
@@ -303,7 +370,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
   }
 
   private static List<double[]> rankRotations(
-      Image fixedImage, Image movingImage, RegistrationParameters params) {
+      Image fixedImage, Image movingImage, RegistrationParameters params, Image fixedMask) {
     Image fixedCoarse = null;
     Image movingCoarse = null;
     Image mask = null;
@@ -313,7 +380,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       fixedCoarse = coarse(fixedImage);
       movingCoarse = coarse(movingImage);
       if (params.headMask()) {
-        mask = largestBodyMask(fixedImage);
+        mask = fixedMask != null ? fixedMask : largestBodyMask(fixedImage);
         maskCoarse = SimpleITK.shrink(mask, new VectorUInt32(new long[] {4, 4, 4}));
       }
       centered =
@@ -330,18 +397,26 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
         for (double yaw : YAW_DEG) {
           double[] rotation = {Math.toRadians(pitch), 0.0, Math.toRadians(yaw)};
           candidates.add(rotation);
-          scores.add(
-              rotationScore(fixedCoarse, movingCoarse, maskCoarse, centered, rotation, params));
+          VersorRigid3DTransform tx = new VersorRigid3DTransform(centered);
+          try {
+            applyRotation(tx, rotation);
+            scores.add(rotationScore(fixedCoarse, movingCoarse, maskCoarse, tx, params));
+          } finally {
+            tx.delete();
+          }
         }
       }
       List<double[]> ranked = new ArrayList<>(candidates);
       ranked.sort(Comparator.comparingDouble(c -> scores.get(candidates.indexOf(c))));
       return ranked.subList(0, Math.min(MULTI_START_RUNS, ranked.size()));
     } finally {
-      for (var image : new Image[] {fixedCoarse, movingCoarse, mask, maskCoarse}) {
+      for (var image : new Image[] {fixedCoarse, movingCoarse, maskCoarse}) {
         if (image != null) {
           image.delete();
         }
+      }
+      if (mask != null && mask != fixedMask) {
+        mask.delete();
       }
       if (centered != null) {
         centered.delete();
@@ -362,13 +437,10 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       Image fixedCoarse,
       Image movingCoarse,
       Image maskCoarse,
-      Transform centered,
-      double[] rotation,
+      VersorRigid3DTransform tx,
       RegistrationParameters params) {
-    VersorRigid3DTransform tx = new VersorRigid3DTransform(centered);
     ImageRegistrationMethod method = new ImageRegistrationMethod();
     try {
-      applyRotation(tx, rotation);
       if (params.meanSquares()) {
         method.setMetricAsMeanSquares();
       } else {
@@ -383,7 +455,6 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       return method.metricEvaluate(fixedCoarse, movingCoarse);
     } finally {
       method.delete();
-      tx.delete();
     }
   }
 
@@ -446,6 +517,231 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
     };
   }
 
+  /** Height of the cranium slab below the top of the head, in mm (skull, without the thorax). */
+  private static final double CRANIUM_HEIGHT_MM = 180;
+
+  /** Candidate rotations of the cranium search, in degrees: yaw about the vertical axis. */
+  private static final double[] CRANIUM_YAW_DEG = {
+    -90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90
+  };
+
+  /** Candidate tilts about the two horizontal axes, in degrees. */
+  private static final double[] CRANIUM_TILT_DEG = {-30, -15, 0, 15, 30};
+
+  /** Minimum angular distance (degrees, per axis) between two starts that are both tried. */
+  private static final double DISTINCT_START_DEG = 20;
+
+  /** A runner-up this close to the best metric (relative) makes the result ambiguous. */
+  private static final double AMBIGUOUS_METRIC_RATIO = 0.1;
+
+  /** Rotation about a center, then translation: a start of the cranium search. */
+  private record CraniumStart(double[] center, double[] translation, double[] rotationRad) {
+
+    VersorRigid3DTransform toTransform() {
+      VersorRigid3DTransform tx = new VersorRigid3DTransform();
+      tx.setCenter(new VectorDouble(center));
+      tx.setTranslation(new VectorDouble(translation));
+      applyRotation(tx, rotationRad);
+      return tx;
+    }
+  }
+
+  /**
+   * The largest body region reduced to the top {@link #CRANIUM_HEIGHT_MM} mm of the head (patient
+   * superior direction), so that the neck, the thorax and the head holder do not drive the match.
+   */
+  static Image craniumMask(Image image) {
+    Image body = largestBodyMask(image);
+    Image small = SimpleITK.shrink(body, new VectorUInt32(new long[] {4, 4, 4}));
+    PhysicalPointImageSource source = new PhysicalPointImageSource();
+    LabelStatisticsImageFilter stats = new LabelStatisticsImageFilter();
+    Image points = null;
+    Image z = null;
+    Image upper = null;
+    Image slab = null;
+    Transform identity = null;
+    try {
+      source.setReferenceImage(small);
+      points = source.execute();
+      z = SimpleITK.vectorIndexSelectionCast(points, 2, PixelIDValueEnum.sitkFloat32);
+      stats.execute(z, small);
+      upper = SimpleITK.greater(z, stats.getMaximum(1) - CRANIUM_HEIGHT_MM);
+      identity = new TranslationTransform(3);
+      slab = SimpleITK.resample(upper, body, identity, InterpolatorEnum.sitkNearestNeighbor, 0.0);
+      return SimpleITK.and(body, slab);
+    } finally {
+      source.delete();
+      stats.delete();
+      for (var item : new Image[] {body, small, points, z, upper, slab}) {
+        if (item != null) {
+          item.delete();
+        }
+      }
+      if (identity != null) {
+        identity.delete();
+      }
+    }
+  }
+
+  private static double[] centroid(Image mask) {
+    LabelShapeStatisticsImageFilter shape = new LabelShapeStatisticsImageFilter();
+    try {
+      shape.execute(mask);
+      VectorDouble c = shape.getCentroid(1);
+      return new double[] {c.get(0), c.get(1), c.get(2)};
+    } finally {
+      shape.delete();
+    }
+  }
+
+  /**
+   * Tries rotations of up to 90 degrees about the vertical axis and 30 degrees about the other two,
+   * after matching the centroids of the two crania, and refines the most distinct best ones. The
+   * lowest metric wins; a runner-up with a similar metric but another pose is reported as a
+   * disagreement.
+   */
+  private static Outcome craniumSearch(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      Image fixedMask,
+      DoubleConsumer progressListener,
+      BooleanSupplier cancelRequested) {
+    List<CraniumStart> starts = rankCraniumStarts(fixedImage, movingImage, params, fixedMask);
+    List<Outcome> outcomes = new ArrayList<>();
+    for (int i = 0; i < starts.size(); i++) {
+      double base = (double) i / starts.size();
+      CraniumStart start = starts.get(i);
+      Outcome outcome =
+          registerFrom(
+              fixedImage,
+              movingImage,
+              params,
+              true,
+              1,
+              null,
+              start,
+              fixedMask,
+              progress -> reportProgress(progressListener, base + progress / starts.size()),
+              cancelRequested);
+      LOGGER.info(
+          "Cranium start (rotation {} degrees) ended with metric {}",
+          Arrays.toString(Arrays.stream(start.rotationRad()).map(Math::toDegrees).toArray()),
+          outcome.metricValue());
+      outcomes.add(outcome);
+    }
+    Outcome best = Collections.min(outcomes, Comparator.comparingDouble(Outcome::metricValue));
+    double limit = best.metricValue() + AMBIGUOUS_METRIC_RATIO * Math.abs(best.metricValue());
+    double[][] probes = probePoints(fixedImage);
+    double disagreement = 0;
+    for (Outcome other : outcomes) {
+      if (other != best && other.metricValue() <= limit) {
+        disagreement =
+            Math.max(
+                disagreement,
+                maxDisplacementMm(probes, best.fixedToMoving4x4(), other.fixedToMoving4x4()));
+      }
+    }
+    LOGGER.info("Best cranium start differs by up to {} mm from similar ones", disagreement);
+    return new Outcome(
+        best.fixedToMoving4x4(),
+        best.metricValue(),
+        best.iterations(),
+        best.stopCondition(),
+        disagreement);
+  }
+
+  private static List<CraniumStart> rankCraniumStarts(
+      Image fixedImage, Image movingImage, RegistrationParameters params, Image fixedMask) {
+    Image movingMask = craniumMask(movingImage);
+    Image fixedCoarse = coarse(fixedImage);
+    Image movingCoarse = coarse(movingImage);
+    Image maskCoarse = SimpleITK.shrink(fixedMask, new VectorUInt32(new long[] {4, 4, 4}));
+    Image maskFloat = SimpleITK.cast(maskCoarse, PixelIDValueEnum.sitkFloat32);
+    Image zero = SimpleITK.multiply(movingCoarse, 0.0);
+    Image onesMoving = SimpleITK.add(zero, 1.0);
+    try {
+      double[] fixedCenter = centroid(fixedMask);
+      double[] movingCenter = centroid(movingMask);
+      double[] shift = {
+        movingCenter[0] - fixedCenter[0],
+        movingCenter[1] - fixedCenter[1],
+        movingCenter[2] - fixedCenter[2]
+      };
+      List<CraniumStart> all = new ArrayList<>();
+      List<Double> scores = new ArrayList<>();
+      List<Boolean> overlapping = new ArrayList<>();
+      for (double yaw : CRANIUM_YAW_DEG) {
+        for (double pitch : CRANIUM_TILT_DEG) {
+          for (double roll : CRANIUM_TILT_DEG) {
+            CraniumStart start =
+                new CraniumStart(
+                    fixedCenter,
+                    shift,
+                    new double[] {
+                      Math.toRadians(pitch), Math.toRadians(roll), Math.toRadians(yaw)
+                    });
+            VersorRigid3DTransform tx = start.toTransform();
+            try {
+              all.add(start);
+              scores.add(rotationScore(fixedCoarse, movingCoarse, maskCoarse, tx, params));
+              overlapping.add(insideFraction(maskFloat, onesMoving, tx) >= MIN_OVERLAP);
+            } finally {
+              tx.delete();
+            }
+          }
+        }
+      }
+      return pickDistinct(all, scores, overlapping);
+    } finally {
+      for (var item :
+          new Image[] {
+            movingMask, fixedCoarse, movingCoarse, maskCoarse, maskFloat, zero, onesMoving
+          }) {
+        item.delete();
+      }
+    }
+  }
+
+  /** The best-scoring starts that overlap the moving volume and differ from each other. */
+  private static List<CraniumStart> pickDistinct(
+      List<CraniumStart> all, List<Double> scores, List<Boolean> overlapping) {
+    List<Integer> order = new ArrayList<>();
+    for (int i = 0; i < all.size(); i++) {
+      if (overlapping.get(i)) {
+        order.add(i);
+      }
+    }
+    if (order.isEmpty()) {
+      // No pose keeps the heads in the same field of view: let the optimizer try the best scores
+      for (int i = 0; i < all.size(); i++) {
+        order.add(i);
+      }
+    }
+    order.sort(Comparator.comparingDouble(scores::get));
+    List<CraniumStart> picked = new ArrayList<>();
+    for (int index : order) {
+      CraniumStart candidate = all.get(index);
+      if (picked.stream().allMatch(p -> distinctRotations(p, candidate))) {
+        picked.add(candidate);
+      }
+      if (picked.size() == MULTI_START_RUNS) {
+        break;
+      }
+    }
+    return picked;
+  }
+
+  private static boolean distinctRotations(CraniumStart a, CraniumStart b) {
+    for (int axis = 0; axis < 3; axis++) {
+      if (Math.abs(Math.toDegrees(a.rotationRad()[axis] - b.rotationRad()[axis]))
+          >= DISTINCT_START_DEG) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Largest connected region above -300 (the head), without a table or holder apart from it. */
   private static Image largestBodyMask(Image image) {
     Image above = SimpleITK.greater(image, -300.0);
@@ -464,6 +760,8 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       boolean geometryInit,
       long samplingSeed,
       double[] startRotationRad,
+      CraniumStart craniumStart,
+      Image fixedMask,
       DoubleConsumer progressListener,
       BooleanSupplier cancelRequested) {
     ImageRegistrationMethod registration = null;
@@ -478,10 +776,14 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
               ? CenteredTransformInitializerFilter.OperationModeType.GEOMETRY
               : CenteredTransformInitializerFilter.OperationModeType.MOMENTS;
 
-      rawCenteredTx =
-          SimpleITK.centeredTransformInitializer(
-              fixedImage, movingImage, new VersorRigid3DTransform(), initMode);
-      rigidTx = new VersorRigid3DTransform(rawCenteredTx);
+      if (craniumStart != null) {
+        rigidTx = craniumStart.toTransform();
+      } else {
+        rawCenteredTx =
+            SimpleITK.centeredTransformInitializer(
+                fixedImage, movingImage, new VersorRigid3DTransform(), initMode);
+        rigidTx = new VersorRigid3DTransform(rawCenteredTx);
+      }
       if (startRotationRad != null) {
         applyRotation(rigidTx, startRotationRad);
       }
@@ -497,7 +799,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
           ImageRegistrationMethod.MetricSamplingStrategyType.RANDOM);
       registration.setMetricSamplingPercentage(params.samplingPercentage(), samplingSeed);
       if (params.headMask()) {
-        bodyMask = largestBodyMask(fixedImage);
+        bodyMask = fixedMask != null ? fixedMask : largestBodyMask(fixedImage);
         registration.setMetricFixedMask(bodyMask);
       }
       registration.setInterpolator(InterpolatorEnum.sitkLinear);
@@ -572,7 +874,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc, Double.NaN);
     } finally {
       // Release the native C++ memory deterministically, before the garbage collector
-      if (bodyMask != null) {
+      if (bodyMask != null && bodyMask != fixedMask) {
         bodyMask.delete();
       }
       if (registration != null) {
