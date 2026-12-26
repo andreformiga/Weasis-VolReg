@@ -16,6 +16,9 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import org.dcm4che3.data.Tag;
+import org.dcm4che3.img.DicomMetaData;
+import org.dcm4che3.img.lut.ModalityLutModule;
+import org.dcm4che3.img.stream.ImageDescriptor;
 import org.itk.simple.Image;
 import org.itk.simple.PixelIDValueEnum;
 import org.itk.simple.VectorDouble;
@@ -158,10 +161,9 @@ public final class DicomVolumeBuilder {
               "Inconsistent dimensions while reading a slice of the DICOM series");
         }
 
-        Double slopeObj = TagD.getTagValue(dicomSlice, Tag.RescaleSlope, Double.class);
-        Double interceptObj = TagD.getTagValue(dicomSlice, Tag.RescaleIntercept, Double.class);
-        double slope = slopeObj != null ? slopeObj : 1.0;
-        double intercept = interceptObj != null ? interceptObj : 0.0;
+        double[] rescale = rescaleOf(dicomSlice);
+        double slope = rescale[0];
+        double intercept = rescale[1];
 
         Mat floatMat = new Mat();
         try {
@@ -178,6 +180,28 @@ public final class DicomVolumeBuilder {
       itkImage.delete();
       throw e;
     }
+  }
+
+  /**
+   * Slope and intercept of the modality LUT. Weasis keeps them in the image descriptor, not in the
+   * tag map of the element, so reading the tags would silently skip the conversion to HU.
+   */
+  static double[] rescaleOf(DicomImageElement element) {
+    DicomMetaData meta = element.getMediaReader().getDicomMetaData();
+    Double slope = TagD.getTagValue(element, Tag.RescaleSlope, Double.class);
+    Double intercept = TagD.getTagValue(element, Tag.RescaleIntercept, Double.class);
+    return rescaleOf(
+        meta == null ? null : meta.getImageDescriptor(),
+        slope != null ? slope : 1.0,
+        intercept != null ? intercept : 0.0);
+  }
+
+  static double[] rescaleOf(ImageDescriptor descriptor, double tagSlope, double tagIntercept) {
+    ModalityLutModule lut = descriptor == null ? null : descriptor.getModalityLutForFrame(0);
+    if (lut == null) {
+      return new double[] {tagSlope, tagIntercept};
+    }
+    return new double[] {lut.getRescaleSlope().orElse(1.0), lut.getRescaleIntercept().orElse(0.0)};
   }
 
   private static boolean validVector(double[] values, int size) {

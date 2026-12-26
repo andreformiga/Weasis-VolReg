@@ -46,6 +46,7 @@ import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.TagD;
 import org.weasis.dicom.registration.api.RegistrationParameters;
+import org.weasis.dicom.registration.api.RegistrationRejectedException;
 import org.weasis.dicom.registration.api.RegistrationResult;
 import org.weasis.dicom.registration.api.VolumeRegistrationService;
 
@@ -81,6 +82,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
 
     checkCancellation(cancelRequested);
     SimpleItkNativeLoader.ensureLoaded();
+    RegistrationDiagnostics.enableFile();
 
     Image fixedImage = null;
     Image movingImage = null;
@@ -89,6 +91,12 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       checkCancellation(cancelRequested);
       movingImage = DicomVolumeBuilder.buildFloat32Volume(movingSeries);
       checkCancellation(cancelRequested);
+      if (params.meanSquares()) {
+        fixedImage = limitToCtRange(fixedImage);
+        movingImage = limitToCtRange(movingImage);
+      }
+      note("New registration. {}", RegistrationDiagnostics.describe("Fixed", fixedImage));
+      note("{}", RegistrationDiagnostics.describe("Moving", movingImage));
 
       Outcome outcome =
           registerImages(fixedImage, movingImage, params, progressListener, cancelRequested);
@@ -115,6 +123,13 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
         fixedImage.delete();
       }
     }
+  }
+
+  /** Air is about -1000 HU and bone stays below 3071: padding and metal must not drive the fit. */
+  private static Image limitToCtRange(Image image) {
+    Image limited = SimpleITK.clamp(image, PixelIDValueEnum.sitkFloat32, -1024.0, 3071.0);
+    image.delete();
+    return limited;
   }
 
   /** Raw outcome of the image registration: matrix Fixed to Moving in LPS mm, row-major. */
@@ -145,9 +160,12 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       double overlap =
           overlapFraction(fixedImage, movingImage, params, outcome.fixedToMoving4x4(), fixedMask);
       logElapsed("Registration and overlap check", t0);
-      LOGGER.info("Overlap of the fixed volume inside the moving one: {}", overlap);
+      checkPlausible(fixedImage, fixedMask, params, outcome);
+      note("Overlap of the fixed volume inside the moving one: {}", overlap);
       if (overlap < MIN_OVERLAP) {
-        throw new IllegalStateException(
+        throw new RegistrationRejectedException(
+            RegistrationRejectedException.Reason.LOW_OVERLAP,
+            overlap,
             String.format(
                 "The registered volumes overlap only %.0f %% of the fixed volume", 100 * overlap));
       }
@@ -159,8 +177,58 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
     }
   }
 
+  private static void note(String format, Object... args) {
+    RegistrationDiagnostics.note(LOGGER, format, args);
+  }
+
   private static void logElapsed(String step, long startNanos) {
-    LOGGER.info("{} took {} s since the start", step, (System.nanoTime() - startNanos) / 1.0e9);
+    note("{} took {} s since the start", step, (System.nanoTime() - startNanos) / 1.0e9);
+  }
+
+  /** Highest ratio of the final mean squares to the intensity variance of a plausible match. */
+  static final double MAX_NORMALIZED_ERROR = 0.8;
+
+  /**
+   * Mean squares between unrelated volumes is about twice the intensity variance; a registration
+   * whose error is close to that has not found the anatomy.
+   */
+  private static void checkPlausible(
+      Image fixedImage, Image fixedMask, RegistrationParameters params, Outcome outcome) {
+    if (!params.meanSquares()) {
+      return;
+    }
+    double ratio = outcome.metricValue() / intensityVariance(fixedImage, fixedMask);
+    note("Final mean squares over the intensity variance: {}", ratio);
+    if (!isPlausible(ratio)) {
+      throw new RegistrationRejectedException(
+          RegistrationRejectedException.Reason.POOR_MATCH,
+          ratio,
+          String.format("The volumes do not match after registration (error ratio %.2f)", ratio));
+    }
+  }
+
+  static boolean isPlausible(double normalizedError) {
+    return normalizedError <= MAX_NORMALIZED_ERROR;
+  }
+
+  /** Variance of the image inside the mask (the whole image without a mask). */
+  static double intensityVariance(Image image, Image mask) {
+    if (mask == null) {
+      StatisticsImageFilter stats = new StatisticsImageFilter();
+      try {
+        stats.execute(image);
+        return stats.getVariance();
+      } finally {
+        stats.delete();
+      }
+    }
+    LabelStatisticsImageFilter stats = new LabelStatisticsImageFilter();
+    try {
+      stats.execute(image, mask);
+      return stats.getVariance(1);
+    } finally {
+      stats.delete();
+    }
   }
 
   /** True when the pair is searched from many rotations on the cranium (CT with CT). */
@@ -293,8 +361,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
     double disagreement =
         maxDisplacementMm(
             probePoints(fixedImage), first.fixedToMoving4x4(), second.fixedToMoving4x4());
-    LOGGER.info(
-        "Two independent starts differ by up to {} mm", String.format("%.2f", disagreement));
+    note("Two independent starts differ by up to {} mm", String.format("%.2f", disagreement));
     // A start can end in a wrong local optimum (for example when the two volumes overlap little
     // at the geometric centers): the lower metric is the better alignment.
     Outcome best = second.metricValue() < first.metricValue() ? second : first;
@@ -364,7 +431,7 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
               fixedMask,
               progress -> reportProgress(progressListener, base + progress / ranked.size()),
               cancelRequested);
-      LOGGER.info(
+      note(
           "Start with pitch {} and yaw {} degrees ended with metric {}",
           Math.round(Math.toDegrees(rotation[0])),
           Math.round(Math.toDegrees(rotation[2])),
@@ -695,13 +762,13 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
               fixedMask,
               progress -> reportProgress(progressListener, base + 0.5 * progress / starts.size()),
               cancelRequested);
-      LOGGER.info("Cranium start {} ended with coarse metric {}", i + 1, outcome.metricValue());
+      note("Cranium start {} ended with coarse metric {}", i + 1, outcome.metricValue());
       logElapsed("Cranium start " + (i + 1), t0);
       outcomes.add(outcome);
     }
     Outcome best = Collections.min(outcomes, Comparator.comparingDouble(Outcome::metricValue));
     double disagreement = ambiguityMm(fixedImage, outcomes, best);
-    LOGGER.info("Best cranium start differs by up to {} mm from similar ones", disagreement);
+    note("Best cranium start differs by up to {} mm from similar ones", disagreement);
     Outcome refined =
         registerFrom(
             fixedImage,
@@ -997,12 +1064,12 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
       int totalIterations = (int) registration.getOptimizerIteration();
       String stopDesc = registration.getOptimizerStopConditionDescription();
 
-      LOGGER.info(
+      note(
           "3D rigid registration finished: MI={} | iterations={} | condition={}",
           String.format("%.5f", metricValue),
           totalIterations,
           stopDesc);
-      LOGGER.info("Fixed to Moving LPS matrix: {}", java.util.Arrays.toString(fixedToMoving4x4));
+      note("Fixed to Moving LPS matrix: {}", java.util.Arrays.toString(fixedToMoving4x4));
       return new Outcome(fixedToMoving4x4, metricValue, totalIterations, stopDesc, Double.NaN);
     } finally {
       // Release the native C++ memory deterministically, before the garbage collector
