@@ -544,7 +544,7 @@ jobs:
           Compress-Archive -Path (Join-Path $scan "*") -DestinationPath (Join-Path $env:USERPROFILE "artifact-like.zip")
           Move-Item (Join-Path $env:USERPROFILE "artifact-like.zip") $scan
           $unz = Join-Path $scan "unzipped"
-          Expand-Archive -Path (Get-ChildItem $scan -Filter "*-portable.zip" | Select-Object -First 1).FullName -DestinationPath $unz
+          Expand-Archive -Path (Get-ChildItem $scan -Filter "*-portable-*.zip" | Select-Object -First 1).FullName -DestinationPath $unz
           Get-ChildItem $scan -Recurse -File | Where-Object { $_.Extension -in ".exe", ".dll", ".msi", ".zip", ".bat", ".cmd", ".ps1", ".vbs", ".reg" -and $_.Length -gt 0 } |
             Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($scan.Length))" } | Out-File (Join-Path $scan "hashes.txt") -Encoding utf8
           Write-Host "Scripts shipped in the ZIP:"
