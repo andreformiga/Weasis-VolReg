@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
+import org.weasis.dicom.codec.geometry.GeometryOfSlice;
 
 class RegisteredExtentTest {
 
@@ -53,5 +54,37 @@ class RegisteredExtentTest {
     var extent = RegisteredExtent.of(IDENTITY, points, new Vector3d(), Z, -5, 21);
     assertEquals(-2, extent.first());
     assertEquals(26, extent.last());
+  }
+
+  private static GeometryOfSlice plane(int rows, int columns) {
+    return new GeometryOfSlice(
+        new Vector3d(1, 0, 0),
+        new Vector3d(0, 1, 0),
+        new Vector3d(),
+        new Vector3d(1, 1, 5),
+        5,
+        new Vector3d(rows, columns, 1));
+  }
+
+  @Test
+  void the_plane_grows_to_hold_the_moving_volume() {
+    var points = List.of(new Vector3d(-10, -4, 0), new Vector3d(130, 70, 0));
+    var padding = RegisteredExtent.Padding.of(IDENTITY, points, plane(60, 100));
+    assertEquals(new RegisteredExtent.Padding(10, 4, 30, 10), padding);
+  }
+
+  @Test
+  void a_moving_volume_inside_the_plane_adds_nothing() {
+    var points = List.of(new Vector3d(5, 5, 0), new Vector3d(90, 50, 0));
+    assertEquals(
+        RegisteredExtent.Padding.NONE,
+        RegisteredExtent.Padding.of(IDENTITY, points, plane(60, 100)));
+  }
+
+  @Test
+  void the_size_of_a_slice_is_limited() {
+    var points = List.of(new Vector3d(-5000, 0, 0), new Vector3d(5000, 0, 0));
+    var p = RegisteredExtent.Padding.of(IDENTITY, points, plane(60, 100));
+    assertEquals(RegisteredExtent.Padding.MAX_SIZE, 100 + p.left() + p.right());
   }
 }

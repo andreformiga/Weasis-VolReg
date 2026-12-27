@@ -96,23 +96,18 @@ public final class RegisteredResliceSeries extends DicomSeries {
       }
     }
     float background = backgroundOf(reference, volume);
-    var extent = extentOf(slices, moving, fixedToMoving);
+    List<Vector3d> corners = cornersOf(moving);
+    var extent = extentOf(slices, corners, fixedToMoving);
+    var padding =
+        RegisteredExtent.Padding.of(fixedToMoving, corners, slices.get(0).getRawSliceGeometry());
     double step = stepOf(slices);
     for (int k = extent.first(); k <= extent.last(); k++) {
       int pos = Math.max(0, Math.min(slices.size() - 1, k));
       DicomImageElement source = slices.get(pos);
       var geometry = new GeometryOfSlice(source.getRawSliceGeometry());
-      if (pos != k) {
+      if (pos != k || !padding.isNone()) {
         // Continues the stack beyond its ends so that the whole moving series stays visible.
-        Vector3d shift = new Vector3d(geometry.getNormal()).mul(step * (k - pos));
-        geometry =
-            new GeometryOfSlice(
-                geometry.getRow(),
-                geometry.getColumn(),
-                new Vector3d(geometry.getTLHC()).add(shift),
-                geometry.getVoxelSpacing(),
-                geometry.getSliceThickness(),
-                geometry.getDimensions());
+        geometry = moved(geometry, step * (k - pos), padding);
       }
       var reader =
           new RegisteredSliceReader(
@@ -128,13 +123,41 @@ public final class RegisteredResliceSeries extends DicomSeries {
     return result.size(null) == 0 ? null : result;
   }
 
+  /** The slice shifted along its normal, with the plane enlarged by the padding. */
+  private static GeometryOfSlice moved(
+      GeometryOfSlice g, double shift, RegisteredExtent.Padding padding) {
+    Vector3d spacing = g.getVoxelSpacing();
+    Vector3d tlhc =
+        new Vector3d(g.getTLHC())
+            .fma(shift, g.getNormal())
+            .fma(-padding.left() * spacing.x, g.getRow())
+            .fma(-padding.top() * spacing.y, g.getColumn());
+    Vector3d dimensions = g.getDimensions();
+    return new GeometryOfSlice(
+        g.getRow(),
+        g.getColumn(),
+        tlhc,
+        spacing,
+        g.getSliceThickness(),
+        new Vector3d(
+            dimensions.x + padding.top() + padding.bottom(),
+            dimensions.y + padding.left() + padding.right(),
+            dimensions.z));
+  }
+
   private static RegisteredExtent extentOf(
-      List<DicomImageElement> slices, MediaSeries<DicomImageElement> moving, double[] matrix) {
+      List<DicomImageElement> slices, List<Vector3d> corners, double[] matrix) {
     var first = slices.get(0).getRawSliceGeometry();
     int count = slices.size();
     if (count < 2) {
       return new RegisteredExtent(0, count - 1);
     }
+    return RegisteredExtent.of(
+        matrix, corners, first.getTLHC(), first.getNormal(), stepOf(slices), count);
+  }
+
+  /** Corners of every slice of the moving series, in its own space. */
+  private static List<Vector3d> cornersOf(MediaSeries<DicomImageElement> moving) {
     List<Vector3d> corners = new ArrayList<>();
     for (DicomImageElement m : moving.copyOfMedias(null, null)) {
       var g = m.getRawSliceGeometry();
@@ -148,8 +171,7 @@ public final class RegisteredResliceSeries extends DicomSeries {
         }
       }
     }
-    return RegisteredExtent.of(
-        matrix, corners, first.getTLHC(), first.getNormal(), stepOf(slices), count);
+    return corners;
   }
 
   /** Signed distance along the normal between two fixed slices, on average. */

@@ -11,6 +11,7 @@ package org.weasis.dicom.viewer2d.fusion;
 
 import java.util.List;
 import org.joml.Vector3d;
+import org.weasis.dicom.codec.geometry.GeometryOfSlice;
 
 /**
  * Range of slice indices, along the fixed stack, that the moving volume covers: index 0 is the
@@ -69,5 +70,57 @@ record RegisteredExtent(int first, int last) {
         m[0] * x + m[4] * y + m[8] * z,
         m[1] * x + m[5] * y + m[9] * z,
         m[2] * x + m[6] * y + m[10] * z);
+  }
+
+  /** Pixels added on each side of the fixed slice so that the moving volume fits in the plane. */
+  record Padding(int left, int top, int right, int bottom) {
+    static final Padding NONE = new Padding(0, 0, 0, 0);
+
+    /** Largest width or height of a reconstructed slice, which bounds the memory it takes. */
+    static final int MAX_SIZE = 800;
+
+    static Padding of(double[] fixedToMoving, List<Vector3d> movingPoints, GeometryOfSlice plane) {
+      if (fixedToMoving == null || fixedToMoving.length != 16 || movingPoints.isEmpty()) {
+        return NONE;
+      }
+      Vector3d spacing = plane.getVoxelSpacing();
+      int width = (int) plane.getDimensions().y;
+      int height = (int) plane.getDimensions().x;
+      double minX = Double.MAX_VALUE;
+      double maxX = -Double.MAX_VALUE;
+      double minY = Double.MAX_VALUE;
+      double maxY = -Double.MAX_VALUE;
+      for (Vector3d p : movingPoints) {
+        Vector3d d = toFixed(fixedToMoving, p).sub(plane.getTLHC());
+        double x = d.dot(plane.getRow()) / spacing.x;
+        double y = d.dot(plane.getColumn()) / spacing.y;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+      int[] horizontal = fit(minX, maxX, width);
+      int[] vertical = fit(minY, maxY, height);
+      return new Padding(horizontal[0], vertical[0], horizontal[1], vertical[1]);
+    }
+
+    /** Pixels to add before and after the 0..size range to reach min and max, within the limit. */
+    private static int[] fit(double min, double max, int size) {
+      int before = Math.max(0, (int) Math.ceil(-min));
+      int after = Math.max(0, (int) Math.ceil(max - size));
+      int room = Math.max(0, MAX_SIZE - size);
+      if (before + after > room) {
+        before = before * room / (before + after);
+        after = room - before;
+        if (after > Math.max(0, (int) Math.ceil(max - size))) {
+          after = Math.max(0, (int) Math.ceil(max - size));
+        }
+      }
+      return new int[] {before, after};
+    }
+
+    boolean isNone() {
+      return left == 0 && top == 0 && right == 0 && bottom == 0;
+    }
   }
 }
