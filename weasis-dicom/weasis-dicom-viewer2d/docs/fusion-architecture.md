@@ -137,3 +137,9 @@ User selects overlay series (EventManager FusionAction.SERIES)
 
 The crosshair tool of a 2D view moves the crosshair of every other view in the same frame of reference.
 A view whose series is registered to the selected one, with another frame of reference, gets the position mapped through the registration by `FusionSliceMatcher.mapRegisteredPosition`, in either order of the pair.
+
+## Other series of the registered exams
+
+A registration is stored with the frames of reference of its fixed and moving series.
+Any other series that lies in one of those frames reuses the matrix, so scrolling and the crosshair follow it across the two exams (`FusionSliceMatcher.registeredTransform` falls back to `FusionController.getTransformBetweenFrames`).
+Those series are neither registered nor resliced: they keep their acquired slices, and a series in another frame of reference is left alone.

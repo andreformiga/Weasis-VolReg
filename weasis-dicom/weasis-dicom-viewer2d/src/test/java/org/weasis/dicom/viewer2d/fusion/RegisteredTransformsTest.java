@@ -10,8 +10,10 @@
 package org.weasis.dicom.viewer2d.fusion;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -52,5 +54,27 @@ class RegisteredTransformsTest {
     }
     assertNull(store.get("f0", "m"));
     assertNotNull(store.get("f" + (RegisteredTransforms.MAX_ENTRIES + 4), "m"));
+  }
+
+  @Test
+  void finds_the_pair_matrix_from_the_frames_of_reference_in_both_orders() {
+    RegisteredTransforms store = new RegisteredTransforms();
+    store.put("a", "b", "frameA", "frameB", M);
+    var forward = store.getByFrames("frameA", "frameB");
+    assertArrayEquals(M, forward.matrix());
+    assertFalse(forward.reverse());
+    var backward = store.getByFrames("frameB", "frameA");
+    assertArrayEquals(M, backward.matrix());
+    assertTrue(backward.reverse());
+    assertNull(store.getByFrames("frameA", "frameC"));
+    assertNull(store.getByFrames("frameA", "frameA"));
+    assertNull(store.getByFrames(null, "frameB"));
+  }
+
+  @Test
+  void a_pair_stored_without_frames_is_not_found_by_frames() {
+    RegisteredTransforms store = new RegisteredTransforms();
+    store.put("a", "b", M);
+    assertNull(store.getByFrames("frameA", "frameB"));
   }
 }

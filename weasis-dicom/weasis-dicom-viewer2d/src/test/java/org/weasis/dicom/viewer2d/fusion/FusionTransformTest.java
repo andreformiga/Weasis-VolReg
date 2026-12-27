@@ -97,6 +97,31 @@ class FusionTransformTest {
     }
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void mapsPositionOfAnotherSeriesOfTheRegisteredExams() {
+    MediaSeries<DicomImageElement> sameFrameAsFixed = mock(MediaSeries.class);
+    MediaSeries<DicomImageElement> sameFrameAsMoving = mock(MediaSeries.class);
+    var point = new Vector3d(1, 2, 3);
+    var matrix = new double[] {1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 7, 0, 0, 0, 1};
+    try (var registry = mockStatic(FusionController.class)) {
+      registry
+          .when(
+              () -> FusionController.getTransformBetweenFrames(sameFrameAsFixed, sameFrameAsMoving))
+          .thenReturn(new RegisteredTransforms.FrameMatch(matrix, false));
+      registry
+          .when(
+              () -> FusionController.getTransformBetweenFrames(sameFrameAsMoving, sameFrameAsFixed))
+          .thenReturn(new RegisteredTransforms.FrameMatch(matrix, true));
+      assertEquals(
+          new Vector3d(6, 2, 10),
+          FusionSliceMatcher.mapRegisteredPosition(point, sameFrameAsFixed, sameFrameAsMoving));
+      assertEquals(
+          new Vector3d(-4, 2, -4),
+          FusionSliceMatcher.mapRegisteredPosition(point, sameFrameAsMoving, sameFrameAsFixed));
+    }
+  }
+
   private static DicomImageElement imageAt(double z) {
     var image = mock(DicomImageElement.class);
     when(image.getSliceGeometry())
