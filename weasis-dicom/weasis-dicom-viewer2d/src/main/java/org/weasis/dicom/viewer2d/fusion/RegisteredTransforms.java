@@ -17,23 +17,57 @@ final class RegisteredTransforms {
 
   static final int MAX_ENTRIES = 32;
 
-  private final Map<Key, double[]> matrices =
+  private final Map<Key, Stored> matrices =
       new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Key, double[]> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Key, Stored> eldest) {
           return size() > MAX_ENTRIES;
         }
       };
 
   private record Key(String fixedUid, String movingUid) {}
 
+  private record Stored(double[] matrix, String fixedFrame, String movingFrame) {}
+
+  /** A matrix found through frames of reference; {@code reverse} means it maps target to source. */
+  record FrameMatch(double[] matrix, boolean reverse) {}
+
   synchronized void put(String fixedUid, String movingUid, double[] matrix) {
-    matrices.put(new Key(fixedUid, movingUid), matrix.clone());
+    put(fixedUid, movingUid, null, null, matrix);
+  }
+
+  /** Also records the frames of reference of the pair, so other series of both exams can use it. */
+  synchronized void put(
+      String fixedUid, String movingUid, String fixedFrame, String movingFrame, double[] matrix) {
+    matrices.put(new Key(fixedUid, movingUid), new Stored(matrix.clone(), fixedFrame, movingFrame));
   }
 
   synchronized double[] get(String fixedUid, String movingUid) {
-    double[] m = matrices.get(new Key(fixedUid, movingUid));
-    return m == null ? null : m.clone();
+    Stored e = matrices.get(new Key(fixedUid, movingUid));
+    return e == null ? null : e.matrix().clone();
+  }
+
+  /**
+   * The matrix of a registered pair whose fixed and moving series lie in the given frames of
+   * reference, in either order, or null. Series of one frame share its coordinates, so the matrix
+   * of the pair holds for all of them.
+   */
+  synchronized FrameMatch getByFrames(String sourceFrame, String targetFrame) {
+    if (sourceFrame == null || targetFrame == null || sourceFrame.equals(targetFrame)) {
+      return null;
+    }
+    FrameMatch reversed = null;
+    for (Stored e : matrices.values()) {
+      if (sourceFrame.equals(e.fixedFrame()) && targetFrame.equals(e.movingFrame())) {
+        return new FrameMatch(e.matrix().clone(), false);
+      }
+      if (reversed == null
+          && sourceFrame.equals(e.movingFrame())
+          && targetFrame.equals(e.fixedFrame())) {
+        reversed = new FrameMatch(e.matrix().clone(), true);
+      }
+    }
+    return reversed;
   }
 
   /** Drops the matrices of every pair that involves the series. */
