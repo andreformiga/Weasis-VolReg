@@ -129,6 +129,15 @@ public final class FusionController {
     GuiExecutor.execute(() -> activateRegisteredFusion(baseSeries, overlaySeries, matrix));
   }
 
+  /**
+   * The series a registration is computed from: a registered reconstruction stands for the moving
+   * series it was made from, and any other series for itself.
+   */
+  public static MediaSeries<DicomImageElement> originalSeries(
+      MediaSeries<DicomImageElement> series) {
+    return series instanceof RegisteredResliceSeries reslice ? reslice.moving() : series;
+  }
+
   /** Forgets the registrations of a series, for instance once it is removed from the model. */
   public static void clearRegisteredTransforms(String seriesUid) {
     if (seriesUid != null) {

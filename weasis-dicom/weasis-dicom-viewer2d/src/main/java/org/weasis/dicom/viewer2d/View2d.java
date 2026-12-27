@@ -29,6 +29,7 @@ import java.awt.image.BufferedImage;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -1313,6 +1314,9 @@ public class View2d extends DefaultView2d<DicomImageElement> {
   protected void fillPixelInfo(
       final PixelInfo pixelInfo, final DicomImageElement imageElement, final double[] c) {
     if (c != null && c.length >= 1) {
+      if (Arrays.stream(c).anyMatch(View2d::isUncoveredVoxel)) {
+        return;
+      }
       WlPresentation wlp = null;
       Optional<ImageOpNode> wlOp = getDisplayOpManager().getNode(WindowOp.OP_NAME);
       if (wlOp.isPresent() && wlOp.get() instanceof WindowOp windowOp) {
@@ -1324,6 +1328,16 @@ public class View2d extends DefaultView2d<DicomImageElement> {
       pixelInfo.setValues(c);
     }
   }
+
+  /**
+   * Voxels of a float volume that no slice covers hold the range limit of the type (about 3.4e38):
+   * they have no value to show.
+   */
+  static boolean isUncoveredVoxel(double value) {
+    return !Double.isFinite(value) || Math.abs(value) >= UNCOVERED_VOXEL_LIMIT;
+  }
+
+  private static final double UNCOVERED_VOXEL_LIMIT = 1e30;
 
   @Override
   public void handleLayerChanged(ImageLayer layer) {

@@ -17,6 +17,8 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
@@ -24,6 +26,7 @@ import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
@@ -47,6 +50,7 @@ import org.weasis.dicom.registration.api.RegistrationParameters;
 import org.weasis.dicom.registration.api.RegistrationRejectedException;
 import org.weasis.dicom.registration.api.RegistrationResult;
 import org.weasis.dicom.registration.api.VolumeRegistrationService;
+import org.weasis.dicom.registration.core.SimpleItkRigidRegistrationService;
 import org.weasis.dicom.viewer2d.EventManager;
 import org.weasis.dicom.viewer2d.fusion.FusionCompatibility;
 import org.weasis.dicom.viewer2d.fusion.FusionController;
@@ -120,6 +124,35 @@ public class RegistrationTool extends PluginTool {
     return instance;
   }
 
+  /** Accepted results of this run of the program, by original fixed and moving series. */
+  private static final Map<String, double[]> accepted = new ConcurrentHashMap<>();
+
+  private static String pairKey(DicomSeries fixed, DicomSeries moving) {
+    return TagD.getTagValue(fixed, Tag.SeriesInstanceUID, String.class)
+        + "|"
+        + TagD.getTagValue(moving, Tag.SeriesInstanceUID, String.class);
+  }
+
+  static void remember(DicomSeries fixed, DicomSeries moving, double[] matrix) {
+    accepted.put(pairKey(fixed, moving), matrix.clone());
+  }
+
+  /** The accepted matrix of the pair, or its inverse when the pair was registered the other way. */
+  static double[] acceptedMatrix(DicomSeries fixed, DicomSeries moving) {
+    double[] direct = accepted.get(pairKey(fixed, moving));
+    if (direct != null) {
+      return direct.clone();
+    }
+    double[] reverse = accepted.get(pairKey(moving, fixed));
+    return reverse == null ? null : SimpleItkRigidRegistrationService.invertRigidMatrix4x4(reverse);
+  }
+
+  private static DicomSeries originalOf(DicomSeries series) {
+    return FusionController.originalSeries(series) instanceof DicomSeries original
+        ? original
+        : series;
+  }
+
   void showStatus(String text) {
     statusLabel.setToolTipText(null);
     statusLabel.setText(text);
@@ -149,7 +182,10 @@ public class RegistrationTool extends PluginTool {
   }
 
   /** Registers each moving series, one after the other, onto the fixed one. */
-  void registerPairs(DicomSeries fixed, List<DicomSeries> movings) {
+  void registerPairs(DicomSeries pickedFixed, List<DicomSeries> pickedMovings) {
+    // A registration always starts from the original series, also when a reconstruction is picked
+    DicomSeries fixed = originalOf(pickedFixed);
+    List<DicomSeries> movings = pickedMovings.stream().map(RegistrationTool::originalOf).toList();
     if (movings.isEmpty()) {
       return;
     }
@@ -174,6 +210,20 @@ public class RegistrationTool extends PluginTool {
     DicomSeries fixed = queuedFixed;
     fixedCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {fixed}));
     movingCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {moving}));
+    updateMetricControls();
+    double[] known =
+        FusionCompatibility.isRegistrationCandidate(fixed, moving)
+            ? acceptedMatrix(fixed, moving)
+            : null;
+    if (known != null) {
+      // Already registered in this session: only align the planes again
+      FusionController.applyRegisteredFusion(fixed, moving, known);
+      refreshOverlayButtonsLater();
+      progressBar.setValue(100);
+      showStatus(Messages.getString("status.reused"));
+      continueBatch(true);
+      return;
+    }
     startRegistration(fixed, moving);
     if (queueTotal > 1 && !runBtn.isEnabled()) {
       statusLabel.setText(
@@ -277,6 +327,9 @@ public class RegistrationTool extends PluginTool {
     runBtn.addActionListener(e -> startRegistrationWorker());
     cancelBtn.addActionListener(e -> cancelFlag.set(true));
     resetBtn.addActionListener(e -> resetRegistration());
+    fixedCombo.addActionListener(e -> updateMetricControls());
+    movingCombo.addActionListener(e -> updateMetricControls());
+    resetBtn.setToolTipText(Messages.getString("reset.tip"));
     addHierarchyListener(
         e -> {
           if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0
@@ -290,6 +343,19 @@ public class RegistrationTool extends PluginTool {
         });
     overlayBtn.addActionListener(e -> showOverlay(0));
     checkerboardBtn.addActionListener(e -> showOverlay(CHECKERBOARD_TILES));
+  }
+
+  /** Mean squares for CT with CT use neither the histogram bins nor the second start. */
+  private void updateMetricControls() {
+    boolean meanSquares =
+        fixedCombo.getSelectedItem() instanceof DicomSeries fixed
+            && movingCombo.getSelectedItem() instanceof DicomSeries moving
+            && usesMeanSquares(modalityOf(fixed), modalityOf(moving));
+    String tip = meanSquares ? Messages.getString("not.used.ct") : null;
+    for (var control : new JComponent[] {binsSpinner, geometryInitCheck, verifyCheck}) {
+      control.setEnabled(!meanSquares);
+      control.setToolTipText(tip);
+    }
   }
 
   /** Chooses the comparison: the button of the mode already shown switches it off. */
@@ -350,6 +416,8 @@ public class RegistrationTool extends PluginTool {
     if (!FusionCompatibility.isRegistrationCandidate(fixed, moving)) {
       return;
     }
+    accepted.remove(pairKey(fixed, moving));
+    accepted.remove(pairKey(moving, fixed));
     FusionController.applyRegisteredFusion(fixed, moving, IDENTITY_LPS);
     progressBar.setValue(0);
     statusLabel.setText(Messages.getString("status.reset"));
@@ -467,6 +535,7 @@ public class RegistrationTool extends PluginTool {
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
+              remember(fixed, moving, result.fixedToMovingLps4x4());
               statusLabel.setText(doneText(params, result));
               continueBatch(true);
             } catch (Exception ex) {
