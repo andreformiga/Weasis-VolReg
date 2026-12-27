@@ -70,7 +70,7 @@ public final class FusionVolumeResampler {
         height,
         (i, vx, vy, vz) -> {
           double v = volume.getNearestDouble(vx, vy, vz, 0);
-          data[i] = Double.isNaN(v) ? Float.NaN : (float) v;
+          data[i] = isSample(v) ? (float) v : Float.NaN;
         });
 
     ImageCV out = new ImageCV(height, width, CvType.CV_32FC1);
@@ -120,7 +120,7 @@ public final class FusionVolumeResampler {
         height,
         (i, vx, vy, vz) -> {
           double v = volume.getInterpolatedDouble(vx, vy, vz, 0);
-          if (!Double.isNaN(v)) {
+          if (isSample(v)) {
             int g = (int) Math.round((v - min) * scale);
             data[i] = (byte) Math.clamp(g, 0, 255);
           }
@@ -157,7 +157,7 @@ public final class FusionVolumeResampler {
         height,
         (i, vx, vy, vz) -> {
           double v = volume.getInterpolatedDouble(vx, vy, vz, 0);
-          if (!Double.isNaN(v)) {
+          if (isSample(v)) {
             data[2 * i] = (byte) Math.clamp(Math.round((v - min) * scale), 0, 255);
             data[2 * i + 1] = (byte) 255;
           }
@@ -165,6 +165,17 @@ public final class FusionVolumeResampler {
     ImageCV out = new ImageCV(height, width, CvType.CV_8UC2);
     out.put(0, 0, data);
     return out;
+  }
+
+  /**
+   * Largest magnitude taken for a real value. Voxels of a float volume that no slice covers hold
+   * its range limit (about 3.4e38), and a blend with them stays far above any modality value.
+   */
+  private static final double MAX_SAMPLE = 1e15;
+
+  /** True for a value of the volume, false outside it (NaN) or in an uncovered voxel. */
+  static boolean isSample(double value) {
+    return Double.isFinite(value) && Math.abs(value) < MAX_SAMPLE;
   }
 
   /** Reconstructs modality values on the fixed slice grid with trilinear interpolation. */
@@ -194,7 +205,7 @@ public final class FusionVolumeResampler {
         height,
         (index, x, y, z) -> {
           double value = volume.getInterpolatedDouble(x, y, z, 0);
-          data[index] = Double.isFinite(value) ? (float) value : background;
+          data[index] = isSample(value) ? (float) value : background;
         });
     ImageCV image = new ImageCV(height, width, CvType.CV_32FC1);
     image.put(0, 0, data);
