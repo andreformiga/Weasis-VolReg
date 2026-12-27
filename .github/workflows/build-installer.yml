@@ -394,24 +394,31 @@ jobs:
         if: matrix.wsystem == 'windows'
         shell: bash
         run: |
-          PORTABLE="portable/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable"
+          # Test build label, the same in the window title, the ZIP and the folder: run number and
+          # date (Brasília time), so several snapshots can be told apart.
+          BUILD_NUM="${{ github.run_number }}"
+          BUILD_DATE="$(TZ=America/Sao_Paulo date +%d/%m)"
+          BUILD_SLUG="teste${BUILD_NUM}-$(TZ=America/Sao_Paulo date +%d%m)"
+          echo "BUILD_SLUG=$BUILD_SLUG" >> $GITHUB_ENV
+          echo "APP_ARTIFACT=weasis-windows-${{ matrix.warc }}-${{ env.WEASIS_CLEAN_VERSION }}-${BUILD_SLUG}" >> $GITHUB_ENV
+          PORTABLE="portable/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable-${BUILD_SLUG}"
           mkdir -p "$PORTABLE"
           cp -r "${{ env.WEASIS_OUTPUT }}/${{ env.NAME }}/." "$PORTABLE/"
           mkdir -p "$PORTABLE/portable-data"
           # $ROOTDIR is expanded by the jpackage launcher to the folder that holds the .exe.
           for cfg in "$PORTABLE"/app/*.cfg; do
-            sed -i 's|^\[JavaOptions\]\r\?$|&\njava-options=-Duser.home=$ROOTDIR\\portable-data|' "$cfg"
+            sed -i "s|^\[JavaOptions\]\r\?\$|&\njava-options=-Duser.home=\$ROOTDIR\\\\portable-data\njava-options=-Dweasis.build.number=${BUILD_NUM}\njava-options=-Dweasis.build.date=${BUILD_DATE}|" "$cfg"
             echo "--- $cfg"; cat "$cfg"
           done
           grep -q 'Duser.home' "$PORTABLE"/app/${{ env.NAME }}.cfg
-          pwsh -NoProfile -Command "Compress-Archive -Path 'portable/*' -DestinationPath 'final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip' -CompressionLevel Optimal"
+          pwsh -NoProfile -Command "Compress-Archive -Path 'portable/*' -DestinationPath 'final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable-${BUILD_SLUG}.zip' -CompressionLevel Optimal"
 
       # Checks the ZIP itself, extracted in a fresh folder: content, then a short real launch.
       - name: Verify the portable ZIP (Windows only)
         if: matrix.wsystem == 'windows'
         shell: pwsh
         run: |
-          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip"
+          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable-${{ env.BUILD_SLUG }}.zip"
           $dest = Join-Path $env:RUNNER_TEMP "verify-portable"
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Expand-Archive -Path $zip -DestinationPath $dest
@@ -464,7 +471,7 @@ jobs:
         if: matrix.wsystem == 'windows'
         shell: pwsh
         run: |
-          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable.zip"
+          $zip = Resolve-Path "final-dist/${{ env.NAME }}-${{ env.WEASIS_CLEAN_VERSION }}-${{ matrix.warc }}-portable-${{ env.BUILD_SLUG }}.zip"
           $dest = Join-Path $env:RUNNER_TEMP "verify-osirix"
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Expand-Archive -Path $zip -DestinationPath $dest
