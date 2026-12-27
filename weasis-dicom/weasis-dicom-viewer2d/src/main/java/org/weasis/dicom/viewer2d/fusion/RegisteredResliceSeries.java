@@ -70,6 +70,7 @@ public final class RegisteredResliceSeries extends DicomSeries {
     result.setTag(TagW.ExplorerModel, moving.getTagValue(TagW.ExplorerModel));
     DicomMediaUtils.fillAttributes(result.getTagEntrySetIterator(), header);
     header.setString(Tag.SeriesInstanceUID, VR.UI, uid);
+    copyPatientIdentity(reference, header);
     header.setString(Tag.ImageType, VR.CS, "DERIVED", "SECONDARY");
     header.setInt(Tag.SamplesPerPixel, VR.US, 1);
     header.setInt(Tag.BitsAllocated, VR.US, 32);
@@ -121,6 +122,21 @@ public final class RegisteredResliceSeries extends DicomSeries {
     if (Double.isFinite(min) && Double.isFinite(max) && max > min) {
       header.setDouble(Tag.WindowCenter, VR.DS, (min + max) * 0.5);
       header.setDouble(Tag.WindowWidth, VR.DS, Math.max(1.0, max - min));
+    }
+  }
+
+  /**
+   * The patient of the derived series is the one of the moving series. The identifier and its
+   * issuer must be on every slice, else the series would be taken for another patient's.
+   */
+  private static void copyPatientIdentity(DicomImageElement reference, Attributes header) {
+    String id = TagD.getTagValue(reference, Tag.PatientID, String.class);
+    if (id != null) {
+      header.setString(Tag.PatientID, VR.LO, id);
+    }
+    String issuer = TagD.getTagValue(reference, Tag.IssuerOfPatientID, String.class);
+    if (issuer != null) {
+      header.setString(Tag.IssuerOfPatientID, VR.LO, issuer);
     }
   }
 
@@ -198,7 +214,11 @@ public final class RegisteredResliceSeries extends DicomSeries {
             Tag.StudyDate,
             Tag.SeriesDate,
             Tag.AcquisitionDate,
-            Tag.BitsAllocated
+            Tag.BitsAllocated,
+            Tag.PatientID,
+            Tag.IssuerOfPatientID,
+            Tag.PatientName,
+            Tag.PatientBirthDate
           }) {
         TagD.get(tag).readValue(attributes, this);
       }
