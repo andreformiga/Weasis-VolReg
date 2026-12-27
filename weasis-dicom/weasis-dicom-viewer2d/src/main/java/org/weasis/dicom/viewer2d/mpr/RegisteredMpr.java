@@ -51,6 +51,13 @@ public final class RegisteredMpr {
     }
     if (!MprController.link(views[0].getMprController(), views[1].getMprController())) {
       LOGGER.warn("The registered pair does not share a grid, its planes are not linked");
+      return;
+    }
+    // The crosshair tool is available once the planes are linked
+    var eventManager = EventManager.getInstance();
+    var selected = eventManager.getSelectedViewPane();
+    if (selected == views[0] || selected == views[1]) {
+      eventManager.updateComponentsListener(selected);
     }
   }
 }
