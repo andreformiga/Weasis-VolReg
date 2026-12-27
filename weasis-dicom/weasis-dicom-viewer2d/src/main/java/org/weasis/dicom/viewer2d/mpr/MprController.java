@@ -678,6 +678,9 @@ public class MprController
     for (MprView view : getMprViews()) {
       if (view != null) {
         view.showCrossLines(on, false);
+        if (on) {
+          view.addCrossline(view.getMprAxis());
+        }
       }
     }
   }

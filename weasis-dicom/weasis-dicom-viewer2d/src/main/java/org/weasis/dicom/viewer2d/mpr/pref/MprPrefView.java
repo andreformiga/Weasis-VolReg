@@ -21,6 +21,7 @@ import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.service.WProperties;
 import org.weasis.core.ui.pref.PreferenceDialog;
 import org.weasis.core.util.StringUtil;
+import org.weasis.dicom.viewer2d.CrosshairMark;
 import org.weasis.dicom.viewer2d.EventManager;
 import org.weasis.dicom.viewer2d.Messages;
 import org.weasis.dicom.viewer2d.View2d;
@@ -32,6 +33,7 @@ import org.weasis.dicom.viewer2d.mpr.MprView;
 public class MprPrefView extends AbstractItemDialogPage {
 
   private final JComboBox<String> comboBox3DCursorMode;
+  private final JComboBox<String> comboBoxCrosshairStyle;
   private final JComboBox<String> comboBoxScrollDirection;
   private final JSpinner spinnerCrossGapSize;
   private final JSpinner spinnerRotationSpeed =
@@ -47,6 +49,7 @@ public class MprPrefView extends AbstractItemDialogPage {
   public MprPrefView() {
     super(Messages.getString("MPRFactory.title"), 507);
     this.comboBox3DCursorMode = new JComboBox<>();
+    this.comboBoxCrosshairStyle = new JComboBox<>();
     this.comboBoxScrollDirection =
         new JComboBox<>(
             new String[] {
@@ -82,6 +85,27 @@ public class MprPrefView extends AbstractItemDialogPage {
             lblMode,
             comboBox3DCursorMode);
     add(panel1);
+    add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
+
+    JLabel labelStyle = new JLabel(Messages.getString("crosshair.style") + StringUtil.COLON);
+    comboBoxCrosshairStyle.addItem(Messages.getString("crosshair.style.lines"));
+    comboBoxCrosshairStyle.addItem(Messages.getString("crosshair.style.mark"));
+    comboBoxCrosshairStyle.addItem(Messages.getString("crosshair.style.both"));
+    comboBoxCrosshairStyle.setSelectedIndex(
+        Math.clamp(
+            eventManager
+                .getOptions()
+                .getIntProperty(View2d.P_CROSSHAIR_STYLE, CrosshairMark.STYLE_MARK),
+            0,
+            2));
+    add(
+        GuiUtils.getFlowLayoutPanel(
+            FlowLayout.LEADING,
+            ITEM_SEPARATOR_SMALL,
+            ITEM_SEPARATOR,
+            GuiUtils.boxHorizontalStrut(shiftX),
+            labelStyle,
+            comboBoxCrosshairStyle));
     add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
 
     JLabel labelGapSize = new JLabel("Crosshair gap at the center" + StringUtil.COLON); // NON-NLS
@@ -158,6 +182,7 @@ public class MprPrefView extends AbstractItemDialogPage {
 
     int mode = comboBox3DCursorMode.getSelectedIndex();
     properties.putIntProperty(View2d.P_CROSSHAIR_MODE, mode);
+    properties.putIntProperty(View2d.P_CROSSHAIR_STYLE, comboBoxCrosshairStyle.getSelectedIndex());
     int gapSize = (int) spinnerCrossGapSize.getValue();
     properties.putIntProperty(View2d.P_CROSSHAIR_CENTER_GAP, gapSize);
     properties.putBooleanProperty(
@@ -184,6 +209,9 @@ public class MprPrefView extends AbstractItemDialogPage {
     if (comboBox3DCursorMode.getSelectedIndex() < 0) {
       comboBox3DCursorMode.setSelectedItem(1);
     }
+    properties.resetProperty(View2d.P_CROSSHAIR_STYLE, Integer.toString(CrosshairMark.STYLE_MARK));
+    comboBoxCrosshairStyle.setSelectedIndex(
+        properties.getIntProperty(View2d.P_CROSSHAIR_STYLE, CrosshairMark.STYLE_MARK));
     properties.resetProperty(View2d.P_CROSSHAIR_CENTER_GAP, "40");
     int gapSize = properties.getIntProperty(View2d.P_CROSSHAIR_CENTER_GAP, 40);
     spinnerCrossGapSize.setValue(gapSize);

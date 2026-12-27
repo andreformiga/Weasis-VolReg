@@ -198,6 +198,8 @@ After a registration, `RegisteredMpr` opens the fixed series and the moving seri
 The registration matrix is already applied in the reconstruction, so the two volumes share one grid and the same rotation means the same physical plane.
 Only volumes with the same slice size are linked.
 While the crosshair tool is the left mouse action, the planes of a linked pair show the crosshair (`MprController.setCrosshairTool`), and a click moves it in both planes; any other left action hides it again.
+The crosshair is drawn according to the `mpr.crosshair.style` preference (`CrosshairMark`): lines across the image, a small X open at its center, or both; the small mark is the default for 2D views and linked planes, the 3-plane MPR keeps its lines.
+In a 2D view the mark follows the patient point through the slices and is hidden where the point is farther than half a slice thickness from the displayed slice.
 
 ## Scroll step and zoom link of in-place planes
 
