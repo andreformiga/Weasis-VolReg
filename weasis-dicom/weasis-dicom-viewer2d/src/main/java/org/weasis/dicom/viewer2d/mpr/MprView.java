@@ -100,6 +100,7 @@ import org.weasis.dicom.codec.geometry.LocalizerPoster;
 import org.weasis.dicom.codec.seg.SegSpecialElement;
 import org.weasis.dicom.codec.seg.SegmentationVolume;
 import org.weasis.dicom.explorer.DicomModel;
+import org.weasis.dicom.viewer2d.CrosshairMark;
 import org.weasis.dicom.viewer2d.Messages;
 import org.weasis.dicom.viewer2d.View2d;
 import org.weasis.dicom.viewer2d.mip.MipView;
@@ -658,8 +659,21 @@ public class MprView extends View2d implements SliceCanvas, ViewProgress {
         centerGap = 0;
       }
       Point2D centerPt = new Point2D.Double(center.x, center.y);
-      processImage(pair.first(), layer, axis, false, centerPt, centerGap);
-      processImage(pair.second(), layer, axis, true, centerPt, centerGap);
+      // The planes of a registered pair follow the crosshair style; the 3-plane MPR keeps lines
+      int style =
+          mprController.isLinked()
+              ? eventManager
+                  .getOptions()
+                  .getIntProperty(View2d.P_CROSSHAIR_STYLE, CrosshairMark.STYLE_MARK)
+              : CrosshairMark.STYLE_LINES;
+      if (CrosshairMark.showsLines(style)) {
+        processImage(pair.first(), layer, axis, false, centerPt, centerGap);
+        processImage(pair.second(), layer, axis, true, centerPt, centerGap);
+      }
+      setReferenceMark(
+          CrosshairMark.showsMark(style) && !getViewProperty(this, HIDE_CROSSLINES)
+              ? centerPt
+              : null);
       // After adding the graphics: a newly added layer takes the per-view visibility of its type
       // (always on for CROSSLINES), which would override the MPR crosshair toggle
       layer.setVisible(!getViewProperty(this, HIDE_CROSSLINES));
@@ -1098,6 +1112,9 @@ public class MprView extends View2d implements SliceCanvas, ViewProgress {
 
   private static void showCrossLines(MprView view, boolean selected) {
     view.actionsInView.put(HIDE_CROSSLINES, !selected);
+    if (!selected) {
+      view.setReferenceMark(null);
+    }
     GraphicLayer layer = AbstractGraphicModel.getOrBuildLayer(view, LayerType.CROSSLINES);
     layer.setVisible(selected);
     view.repaint();

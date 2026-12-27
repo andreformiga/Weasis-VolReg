@@ -171,7 +171,11 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
   private int pointerType = 0;
   private static final int PROBE_GAP = 4;
   private static final int PROBE_ARM = 14;
+  private static final int MARK_GAP = 4;
+  private static final int MARK_ARM = 12;
+  private static final Color MARK_COLOR = new Color(255, 235, 59);
   private Point2D probePosition;
+  private Point2D referenceMark;
 
   protected final RenderedImageLayer<E> imageLayer;
 
@@ -1387,6 +1391,7 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
 
     drawPointer(g2d, pointerType);
     drawProbe(g2d);
+    drawReferenceMark(g2d);
     drawAffineInvariant(g2d);
     if (infoLayer != null) {
       g2d.setFont(getLayerFont());
@@ -1998,6 +2003,34 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
       probePosition = imagePoint == null ? null : (Point2D) imagePoint.clone();
       repaint();
     }
+  }
+
+  @Override
+  public void setReferenceMark(Point2D imagePoint) {
+    if (!Objects.equals(referenceMark, imagePoint)) {
+      referenceMark = imagePoint == null ? null : (Point2D) imagePoint.clone();
+      repaint();
+    }
+  }
+
+  /** Small X, open at its centre so the pixel stays visible, on a dark halo. */
+  private void drawReferenceMark(Graphics2D g2d) {
+    if (referenceMark == null) {
+      return;
+    }
+    Point p = getMouseCoordinatesFromImage(referenceMark.getX(), referenceMark.getY());
+    Object[] oldHints = GuiUtils.setRenderingHints(g2d, true, true, false);
+    Path2D cross = new Path2D.Double();
+    for (int[] d : new int[][] {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}}) {
+      cross.moveTo(p.getX() + d[0] * MARK_GAP, p.getY() + d[1] * MARK_GAP);
+      cross.lineTo(p.getX() + d[0] * MARK_ARM, p.getY() + d[1] * MARK_ARM);
+    }
+    BasicStroke line = new BasicStroke(1.5f);
+    GraphicOutline.draw(g2d, cross, line);
+    g2d.setPaint(MARK_COLOR);
+    g2d.setStroke(line);
+    g2d.draw(cross);
+    GuiUtils.resetRenderingHints(g2d, oldHints);
   }
 
   /** Small crosshair, open at its centre so the pixel stays visible, on a dark halo. */

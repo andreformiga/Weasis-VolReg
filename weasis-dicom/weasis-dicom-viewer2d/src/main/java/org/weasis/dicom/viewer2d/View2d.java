@@ -144,6 +144,7 @@ public class View2d extends DefaultView2d<DicomImageElement> {
 
   public static final String P_CROSSHAIR_CENTER_GAP = "mpr.crosshair.center.gap";
   public static final String P_CROSSHAIR_MODE = "mpr.crosshair.mode";
+  public static final String P_CROSSHAIR_STYLE = "mpr.crosshair.style";
   public static final String P_MPR_SCROLL_NEURO = "mpr.scroll.neuro";
   private final Dimension oldSize;
   private final ContextMenuHandler contextMenuHandler;
@@ -160,6 +161,7 @@ public class View2d extends DefaultView2d<DicomImageElement> {
   private volatile List<SpecialElementOverlay> overlayElements; // NOSONAR visibility ref
 
   protected Vector3d lastCrosshairPosition;
+  private Vector3d markPosition;
 
   protected final KOViewButton koStarButton;
 
@@ -783,6 +785,7 @@ public class View2d extends DefaultView2d<DicomImageElement> {
       PrGraphicUtil.applyPresentationModel(img);
     }
     super.setImage(img);
+    updateCrosshairMark();
 
     if (newImg) {
       updateSegmentation(img);
@@ -1203,6 +1206,16 @@ public class View2d extends DefaultView2d<DicomImageElement> {
                 setCenter(p.getX() - dim.y * 0.5, p.getY() - dim.x * 0.5);
               }
             } else {
+              int style =
+                  eventManager
+                      .getOptions()
+                      .getIntProperty(View2d.P_CROSSHAIR_STYLE, CrosshairMark.STYLE_MARK);
+              markPosition = CrosshairMark.showsMark(style) ? p3 : null;
+              updateCrosshairMark();
+              if (!CrosshairMark.showsLines(style)) {
+                lastCrosshairPosition = p3;
+                return;
+              }
               List<Point2D> pts = new ArrayList<>();
               pts.add(new Point2D.Double(p.getX(), -50.0));
               pts.add(new Point2D.Double(p.getX(), dim.x + 50));
@@ -1237,6 +1250,20 @@ public class View2d extends DefaultView2d<DicomImageElement> {
         }
       }
     }
+  }
+
+  /** Puts the mark where the point is in the displayed slice, else removes it. */
+  private void updateCrosshairMark() {
+    DicomImageElement image = getImage();
+    setReferenceMark(
+        markPosition == null || image == null
+            ? null
+            : CrosshairMark.positionInSlice(image.getSliceGeometry(), markPosition));
+  }
+
+  public void clearCrosshairMark() {
+    markPosition = null;
+    setReferenceMark(null);
   }
 
   protected void addCrosshairLine(
