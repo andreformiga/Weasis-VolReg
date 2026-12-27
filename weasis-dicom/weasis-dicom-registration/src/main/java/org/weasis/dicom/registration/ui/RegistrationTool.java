@@ -427,11 +427,7 @@ public class RegistrationTool extends PluginTool {
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
-              statusLabel.setText(
-                  String.format(
-                      Messages.getString("status.done"),
-                      result.finalMetricValue(),
-                      result.iterations()));
+              statusLabel.setText(doneText(params, result));
             } catch (Exception ex) {
               LOGGER.error("3D registration failed", ex);
               showWrapped(failureText(ex));
@@ -439,6 +435,18 @@ public class RegistrationTool extends PluginTool {
           }
         };
     worker.execute();
+  }
+
+  /** Mean squares are in HU squared: their root is the typical difference in HU. */
+  static String doneText(RegistrationParameters params, RegistrationResult result) {
+    if (params.meanSquares()) {
+      return String.format(
+          Messages.getString("status.done.hu"),
+          Math.sqrt(Math.max(0.0, result.finalMetricValue())),
+          result.iterations());
+    }
+    return String.format(
+        Messages.getString("status.done"), result.finalMetricValue(), result.iterations());
   }
 
   private static boolean hitIterationLimit(RegistrationResult result) {
