@@ -14,7 +14,10 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
@@ -45,16 +48,17 @@ public class RegistrationToolBar extends WtoolBar {
   private final AWTEventListener clickListener = this::onAwtEvent;
 
   private final Consumer<String> status;
-  private final BiConsumer<DicomSeries, DicomSeries> registrar;
+  private final BiConsumer<DicomSeries, List<DicomSeries>> registrar;
 
   private final Map<Component, Cursor> savedCursors = new WeakHashMap<>();
 
   private DicomSeries fixed;
+  private final List<DicomSeries> movings = new ArrayList<>();
   private Runnable onPickStart = () -> {};
   private Cursor pickCursor;
 
   public RegistrationToolBar(
-      int index, Consumer<String> status, BiConsumer<DicomSeries, DicomSeries> registrar) {
+      int index, Consumer<String> status, BiConsumer<DicomSeries, List<DicomSeries>> registrar) {
     super(Messages.getString("tool.title"), index);
     this.status = status;
     this.registrar = registrar;
@@ -78,13 +82,15 @@ public class RegistrationToolBar extends WtoolBar {
 
   private void setPicking(boolean picking) {
     fixed = null;
+    movings.clear();
     pickButton.setSelected(picking);
     Toolkit toolkit = Toolkit.getDefaultToolkit();
     toolkit.removeAWTEventListener(clickListener);
     restoreCursors();
     if (picking) {
       pickCursor = RegistrationCursor.create(RegistrationCursor.FIXED_STEP);
-      toolkit.addAWTEventListener(clickListener, AWTEvent.MOUSE_EVENT_MASK);
+      toolkit.addAWTEventListener(
+          clickListener, AWTEvent.MOUSE_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
     }
   }
 
@@ -104,6 +110,12 @@ public class RegistrationToolBar extends WtoolBar {
   }
 
   private void onAwtEvent(AWTEvent event) {
+    if (event.getID() == KeyEvent.KEY_RELEASED
+        && event instanceof KeyEvent key
+        && key.getKeyCode() == KeyEvent.VK_SHIFT) {
+      finishPicking();
+      return;
+    }
     if ((event.getID() == MouseEvent.MOUSE_MOVED || event.getID() == MouseEvent.MOUSE_ENTERED)
         && event instanceof MouseEvent move) {
       showPickCursor(viewOf(move.getComponent()));
@@ -119,19 +131,22 @@ public class RegistrationToolBar extends WtoolBar {
     var view = (ViewCanvas<DicomImageElement>) canvas;
     MediaSeries<DicomImageElement> source = FusionController.resolveSourceSeries(view);
     if (source instanceof DicomSeries series) {
-      pick(series);
+      pick(series, mouse.isShiftDown());
     }
   }
 
-  /** Takes the series of a clicked view as the fixed one, then as the one to register. */
-  void pick(DicomSeries series) {
+  /**
+   * Takes the series of a clicked view as the fixed one, then as one to register. With Shift held,
+   * more series can be added; the registration starts when Shift is released.
+   */
+  void pick(DicomSeries series, boolean shift) {
     if (!pickButton.isSelected()) {
       return;
     }
     if (fixed == null) {
       pickFixed(series);
     } else {
-      pickMoving(series);
+      pickMoving(series, shift);
     }
   }
 
@@ -145,8 +160,8 @@ public class RegistrationToolBar extends WtoolBar {
     report(Messages.getString("pick.moving"));
   }
 
-  private void pickMoving(DicomSeries series) {
-    if (series == fixed) {
+  private void pickMoving(DicomSeries series, boolean shift) {
+    if (series == fixed || movings.contains(series)) {
       report(Messages.getString("pick.same"));
       return;
     }
@@ -154,9 +169,22 @@ public class RegistrationToolBar extends WtoolBar {
       report(Messages.getString("pick.invalid"));
       return;
     }
+    movings.add(series);
+    if (shift) {
+      report(String.format(Messages.getString("pick.more"), movings.size()));
+    } else {
+      finishPicking();
+    }
+  }
+
+  private void finishPicking() {
+    if (fixed == null || movings.isEmpty()) {
+      return;
+    }
     DicomSeries fixedSeries = fixed;
+    List<DicomSeries> selected = List.copyOf(movings);
     setPicking(false);
-    registrar.accept(fixedSeries, series);
+    registrar.accept(fixedSeries, selected);
   }
 
   private static Component viewOf(Component component) {

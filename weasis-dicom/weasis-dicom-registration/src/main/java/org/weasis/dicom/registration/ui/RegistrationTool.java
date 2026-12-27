@@ -13,6 +13,8 @@ import bibliothek.gui.dock.common.CLocation;
 import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
 import java.awt.event.HierarchyEvent;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutionException;
@@ -99,6 +101,12 @@ public class RegistrationTool extends PluginTool {
 
   private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
+  /** Moving series still waiting to be registered to {@link #queuedFixed}. */
+  private final Deque<DicomSeries> queue = new ArrayDeque<>();
+
+  private DicomSeries queuedFixed;
+  private int queueTotal;
+
   public RegistrationTool(VolumeRegistrationService registrationService) {
     super(BUTTON_NAME, Insertable.Type.TOOL, 120);
     this.registrationService = registrationService;
@@ -140,17 +148,45 @@ public class RegistrationTool extends PluginTool {
     return String.format(Messages.getString("status.failed"), detail);
   }
 
-  /** Registers the moving series onto the fixed one, showing the panel and its progress. */
-  void registerPair(DicomSeries fixed, DicomSeries moving) {
+  /** Registers each moving series, one after the other, onto the fixed one. */
+  void registerPairs(DicomSeries fixed, List<DicomSeries> movings) {
+    if (movings.isEmpty()) {
+      return;
+    }
     showDockable();
     SwingUtilities.invokeLater(
         () -> {
           getDockable().setExtendedMode(ExtendedMode.NORMALIZED);
           pairFromToolbar = true;
-          fixedCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {fixed}));
-          movingCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {moving}));
-          startRegistration(fixed, moving);
+          queue.clear();
+          queue.addAll(movings);
+          queuedFixed = fixed;
+          queueTotal = movings.size();
+          registerNext();
         });
+  }
+
+  private void registerNext() {
+    DicomSeries moving = queue.poll();
+    if (moving == null) {
+      return;
+    }
+    DicomSeries fixed = queuedFixed;
+    fixedCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {fixed}));
+    movingCombo.setModel(new DefaultComboBoxModel<>(new DicomSeries[] {moving}));
+    startRegistration(fixed, moving);
+    if (queueTotal > 1 && !runBtn.isEnabled()) {
+      statusLabel.setText(
+          String.format(Messages.getString("status.batch"), queueTotal - queue.size(), queueTotal));
+    }
+  }
+
+  /** Goes on with the next series of the batch, or drops the rest after a cancellation. */
+  private void continueBatch(boolean proceed) {
+    if (!proceed) {
+      queue.clear();
+    }
+    registerNext();
   }
 
   private void initGui() {
@@ -355,6 +391,7 @@ public class RegistrationTool extends PluginTool {
 
   private void startRegistration(DicomSeries fixed, DicomSeries moving) {
     if (!FusionCompatibility.isRegistrationCandidate(fixed, moving)) {
+      queue.clear();
       JOptionPane.showMessageDialog(
           this,
           Messages.getString("invalid.pair"),
@@ -363,6 +400,7 @@ public class RegistrationTool extends PluginTool {
       return;
     }
     if (!FusionCompatibility.isSamePatient(fixed, moving) && !confirmOtherPatient()) {
+      continueBatch(false);
       return;
     }
 
@@ -414,10 +452,12 @@ public class RegistrationTool extends PluginTool {
               RegistrationResult result = get();
               if (cancelFlag.get()) {
                 statusLabel.setText(Messages.getString("status.canceled"));
+                continueBatch(false);
                 return;
               }
               if (result.startDisagreementMm() > UNRELIABLE_MM && !confirmUnreliable(result)) {
                 statusLabel.setText(Messages.getString("status.discarded"));
+                continueBatch(true);
                 return;
               }
               if (hitIterationLimit(result) && !confirmNotConverged()) {
@@ -428,9 +468,11 @@ public class RegistrationTool extends PluginTool {
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
               statusLabel.setText(doneText(params, result));
+              continueBatch(true);
             } catch (Exception ex) {
               LOGGER.error("3D registration failed", ex);
               showWrapped(failureText(ex));
+              continueBatch(true);
             }
           }
         };
