@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026 Weasis Team and other contributors.
+ *
+ * This program and the accompanying materials are made available under the terms of the Eclipse
+ * Public License 2.0 which is available at https://www.eclipse.org/legal/epl-2.0, or the Apache
+ * License, Version 2.0 which is available at https://www.apache.org/licenses/LICENSE-2.0.
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+ */
+package org.weasis.dicom.viewer2d.mpr;
+
+import org.joml.Vector3d;
+
+/** Coordinates of the center of an MPR volume, shared by the volumes of a linked pair. */
+final class LinkedGrid {
+  private LinkedGrid() {}
+
+  /** Position of a voxel in the center space, a cube of sliceSize centered on the volume. */
+  static Vector3d centerOfVoxel(Vector3d voxel, Vector3d ratio, Vector3d size, int sliceSize) {
+    double half = sliceSize / 2.0;
+    return new Vector3d(
+        half + ratio.x * (voxel.x - size.x / 2.0),
+        half + ratio.y * (voxel.y - size.y / 2.0),
+        half + ratio.z * (voxel.z - size.z / 2.0));
+  }
+}
