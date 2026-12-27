@@ -9,21 +9,26 @@
  */
 package org.weasis.dicom.viewer2d.fusion;
 
+import java.awt.geom.Point2D;
 import java.io.File;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.dcm4che3.data.Attributes;
 import org.dcm4che3.data.Tag;
 import org.dcm4che3.data.UID;
 import org.dcm4che3.data.VR;
 import org.dcm4che3.img.DicomMetaData;
 import org.dcm4che3.util.UIDUtils;
+import org.joml.Vector3d;
 import org.weasis.core.api.media.data.MediaElement;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.TagW;
 import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.TagD;
+import org.weasis.dicom.codec.geometry.GeometryOfSlice;
 import org.weasis.dicom.codec.utils.DicomMediaUtils;
 import org.weasis.dicom.viewer2d.mpr.DerivedStack;
 import org.weasis.dicom.viewer2d.mpr.RawImageIO;
@@ -84,14 +89,34 @@ public final class RegisteredResliceSeries extends DicomSeries {
       }
     }
 
-    int index = 0;
-    for (DicomImageElement source : fixed.copyOfMedias(null, null)) {
+    List<DicomImageElement> slices = fixed.copyOfMedias(null, null);
+    for (DicomImageElement source : slices) {
       if (source.getRawSliceGeometry() == null) {
         return null;
       }
+    }
+    float background = backgroundOf(reference, volume);
+    var extent = extentOf(slices, moving, fixedToMoving);
+    double step = stepOf(slices);
+    for (int k = extent.first(); k <= extent.last(); k++) {
+      int pos = Math.max(0, Math.min(slices.size() - 1, k));
+      DicomImageElement source = slices.get(pos);
+      var geometry = new GeometryOfSlice(source.getRawSliceGeometry());
+      if (pos != k) {
+        // Continues the stack beyond its ends so that the whole moving series stays visible.
+        Vector3d shift = new Vector3d(geometry.getNormal()).mul(step * (k - pos));
+        geometry =
+            new GeometryOfSlice(
+                geometry.getRow(),
+                geometry.getColumn(),
+                new Vector3d(geometry.getTLHC()).add(shift),
+                geometry.getVoxelSpacing(),
+                geometry.getSliceThickness(),
+                geometry.getDimensions());
+      }
       var reader =
           new RegisteredSliceReader(
-              source, volume, fixedToMoving, header, ++index, backgroundOf(reference, volume));
+              source, geometry, volume, fixedToMoving, header, k - extent.first() + 1, background);
       result.addMedia(
           new DicomImageElement(reader, 0) {
             @Override
@@ -100,7 +125,42 @@ public final class RegisteredResliceSeries extends DicomSeries {
             }
           });
     }
-    return index == 0 ? null : result;
+    return result.size(null) == 0 ? null : result;
+  }
+
+  private static RegisteredExtent extentOf(
+      List<DicomImageElement> slices, MediaSeries<DicomImageElement> moving, double[] matrix) {
+    var first = slices.get(0).getRawSliceGeometry();
+    int count = slices.size();
+    if (count < 2) {
+      return new RegisteredExtent(0, count - 1);
+    }
+    List<Vector3d> corners = new ArrayList<>();
+    for (DicomImageElement m : moving.copyOfMedias(null, null)) {
+      var g = m.getRawSliceGeometry();
+      if (g == null) {
+        continue;
+      }
+      Vector3d d = g.getDimensions();
+      for (double x : new double[] {0, d.y}) {
+        for (double y : new double[] {0, d.x}) {
+          corners.add(g.getPosition(new Point2D.Double(x, y)));
+        }
+      }
+    }
+    return RegisteredExtent.of(
+        matrix, corners, first.getTLHC(), first.getNormal(), stepOf(slices), count);
+  }
+
+  /** Signed distance along the normal between two fixed slices, on average. */
+  private static double stepOf(List<DicomImageElement> slices) {
+    if (slices.size() < 2) {
+      return 0;
+    }
+    var first = slices.get(0).getRawSliceGeometry();
+    var last = slices.get(slices.size() - 1).getRawSliceGeometry();
+    double span = new Vector3d(last.getTLHC()).sub(first.getTLHC()).dot(first.getNormal());
+    return span / (slices.size() - 1);
   }
 
   /**
@@ -166,12 +226,14 @@ public final class RegisteredResliceSeries extends DicomSeries {
     private final Volume<?, ?> volume;
     private final double[] matrix;
     private final float background;
+    private final GeometryOfSlice geometry;
     private final DicomMetaData metadata;
     private final int width;
     private final int height;
 
     private RegisteredSliceReader(
         DicomImageElement fixedImage,
+        GeometryOfSlice sliceGeometry,
         Volume<?, ?> volume,
         double[] matrix,
         Attributes header,
@@ -183,18 +245,19 @@ public final class RegisteredResliceSeries extends DicomSeries {
       this.volume = volume;
       this.matrix = matrix;
       this.background = background;
-      var geometry = fixedImage.getRawSliceGeometry();
-      width = (int) geometry.getDimensions().y;
-      height = (int) geometry.getDimensions().x;
+      this.geometry = sliceGeometry;
+      width = (int) sliceGeometry.getDimensions().y;
+      height = (int) sliceGeometry.getDimensions().x;
       var attributes = new Attributes(header);
       attributes.setString(Tag.SOPInstanceUID, VR.UI, UIDUtils.createUID());
       attributes.setInt(Tag.InstanceNumber, VR.IS, index);
       attributes.setInt(Tag.Columns, VR.US, width);
       attributes.setInt(Tag.Rows, VR.US, height);
-      for (int tag :
-          new int[] {Tag.ImagePositionPatient, Tag.ImageOrientationPatient, Tag.PixelSpacing}) {
+      for (int tag : new int[] {Tag.ImageOrientationPatient, Tag.PixelSpacing}) {
         attributes.setDouble(tag, VR.DS, TagD.getTagValue(fixedImage, tag, double[].class));
       }
+      Vector3d tlhc = sliceGeometry.getTLHC();
+      attributes.setDouble(Tag.ImagePositionPatient, VR.DS, tlhc.x, tlhc.y, tlhc.z);
       for (int tag :
           new int[] {
             Tag.SOPInstanceUID,
@@ -251,7 +314,7 @@ public final class RegisteredResliceSeries extends DicomSeries {
     @Override
     public PlanarImage getImageFragment(MediaElement media) {
       return FusionVolumeResampler.resampleRegisteredValues(
-          volume, fixedImage.getRawSliceGeometry(), width, height, matrix, background);
+          volume, geometry, width, height, matrix, background);
     }
   }
 }
