@@ -17,6 +17,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
@@ -43,6 +44,7 @@ import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.TagD;
 import org.weasis.dicom.registration.Messages;
 import org.weasis.dicom.registration.api.RegistrationParameters;
+import org.weasis.dicom.registration.api.RegistrationRejectedException;
 import org.weasis.dicom.registration.api.RegistrationResult;
 import org.weasis.dicom.registration.api.VolumeRegistrationService;
 import org.weasis.dicom.viewer2d.EventManager;
@@ -62,6 +64,9 @@ public class RegistrationTool extends PluginTool {
   /** Disagreement between the two starts above which the result is considered unreliable. */
   private static final double UNRELIABLE_MM = 3.0;
 
+  /** Two starts this far apart mean that the registration failed, not only that it is shaky. */
+  private static final double FAILED_MM = 20;
+
   private static final int CHECKERBOARD_TILES = 8;
 
   private static final double[] IDENTITY_LPS = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -74,7 +79,7 @@ public class RegistrationTool extends PluginTool {
   private final JComboBox<DicomSeries> movingCombo = new JComboBox<>();
   private final JSpinner binsSpinner = new JSpinner(new SpinnerNumberModel(50, 16, 256, 10));
   private final JSpinner samplingSpinner = new JSpinner(new SpinnerNumberModel(15, 1, 100, 5));
-  private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(200, 20, 1000, 25));
+  private final JSpinner maxIterSpinner = new JSpinner(new SpinnerNumberModel(1000, 20, 3000, 100));
   private final JCheckBox geometryInitCheck =
       new JCheckBox(Messages.getString("init.center"), true);
   private final JCheckBox verifyCheck = new JCheckBox(Messages.getString("verify"), true);
@@ -116,7 +121,31 @@ public class RegistrationTool extends PluginTool {
   }
 
   void showStatus(String text) {
+    statusLabel.setToolTipText(null);
     statusLabel.setText(text);
+  }
+
+  /** Shows a long message wrapped in the panel, with the whole text in the tooltip. */
+  private void showWrapped(String text) {
+    String html = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    statusLabel.setText("<html>" + html + "</html>");
+    statusLabel.setToolTipText(text);
+  }
+
+  private String failureText(Throwable error) {
+    Throwable cause =
+        error instanceof ExecutionException && error.getCause() != null ? error.getCause() : error;
+    if (cause instanceof RegistrationRejectedException rejected) {
+      return switch (rejected.getReason()) {
+        case LOW_OVERLAP ->
+            String.format(
+                Messages.getString("rejected.overlap"), Math.round(100 * rejected.getValue()));
+        case POOR_MATCH -> Messages.getString("rejected.mismatch");
+      };
+    }
+    String detail =
+        cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+    return String.format(Messages.getString("status.failed"), detail);
   }
 
   /** Registers each moving series, one after the other, onto the fixed one. */
@@ -395,7 +424,7 @@ public class RegistrationTool extends PluginTool {
     runBtn.setEnabled(false);
     cancelBtn.setEnabled(true);
     progressBar.setValue(0);
-    statusLabel.setText(Messages.getString("status.running"));
+    showStatus(Messages.getString("status.running"));
 
     SwingWorker<RegistrationResult, Integer> worker =
         new SwingWorker<>() {
@@ -431,19 +460,18 @@ public class RegistrationTool extends PluginTool {
                 continueBatch(true);
                 return;
               }
+              if (hitIterationLimit(result) && !confirmNotConverged()) {
+                statusLabel.setText(Messages.getString("status.discarded"));
+                return;
+              }
               FusionController.applyRegisteredFusion(fixed, moving, result.fixedToMovingLps4x4());
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
-              statusLabel.setText(
-                  String.format(
-                      Messages.getString("status.done"),
-                      result.finalMetricValue(),
-                      result.iterations()));
+              statusLabel.setText(doneText(params, result));
               continueBatch(true);
             } catch (Exception ex) {
               LOGGER.error("3D registration failed", ex);
-              statusLabel.setText(
-                  String.format(Messages.getString("status.failed"), ex.getMessage()));
+              showWrapped(failureText(ex));
               continueBatch(true);
             }
           }
@@ -451,14 +479,48 @@ public class RegistrationTool extends PluginTool {
     worker.execute();
   }
 
-  private boolean confirmUnreliable(RegistrationResult result) {
+  /** Mean squares are in HU squared: their root is the typical difference in HU. */
+  static String doneText(RegistrationParameters params, RegistrationResult result) {
+    if (params.meanSquares()) {
+      return String.format(
+          Messages.getString("status.done.hu"),
+          Math.sqrt(Math.max(0.0, result.finalMetricValue())),
+          result.iterations());
+    }
+    return String.format(
+        Messages.getString("status.done"), result.finalMetricValue(), result.iterations());
+  }
+
+  private static boolean hitIterationLimit(RegistrationResult result) {
+    String stop = result.stopConditionDescription();
+    return stop != null && stop.contains("Maximum number of iterations");
+  }
+
+  private boolean confirmNotConverged() {
     return JOptionPane.showConfirmDialog(
             this,
-            String.format(Messages.getString("unreliable"), result.startDisagreementMm()),
+            Messages.getString("not.converged"),
             Messages.getString("tool.title"),
             JOptionPane.OK_CANCEL_OPTION,
             JOptionPane.WARNING_MESSAGE)
         == JOptionPane.OK_OPTION;
+  }
+
+  private boolean confirmUnreliable(RegistrationResult result) {
+    double mm = result.startDisagreementMm();
+    String key = mm > FAILED_MM ? "unreliable.failed" : "unreliable";
+    String[] options = {Messages.getString("apply.anyway"), Messages.getString("cancel")};
+    // Cancel is the default answer: a wrong registration is worse than none
+    return JOptionPane.showOptionDialog(
+            this,
+            String.format(Messages.getString(key), mm),
+            Messages.getString("tool.title"),
+            JOptionPane.DEFAULT_OPTION,
+            JOptionPane.WARNING_MESSAGE,
+            null,
+            options,
+            options[1])
+        == 0;
   }
 
   private boolean confirmOtherPatient() {

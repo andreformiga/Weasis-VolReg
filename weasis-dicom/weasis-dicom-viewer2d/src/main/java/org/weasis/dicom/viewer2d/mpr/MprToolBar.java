@@ -11,6 +11,7 @@ package org.weasis.dicom.viewer2d.mpr;
 
 import javax.swing.JButton;
 import javax.swing.JToggleButton;
+import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
@@ -52,7 +53,7 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     backToSeries.setEnabled(false);
     add(backToSeries);
     eventManager.addSeriesViewerListener(this);
-    eventManager.getMouseActions().addLeftActionListener(_ -> stopFreeRotation());
+    eventManager.getMouseActions().addLeftActionListener(this::onLeftAction);
   }
 
   /** Choosing another tool switches the free rotation off and keeps the tilted plane. */
@@ -67,12 +68,28 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     }
   }
 
-  private void stopFreeRotation() {
+  private void onLeftAction(String command) {
     GuiExecutor.execute(
         () -> {
-          stopFreeRotation(eventManager.getSelectedView2dContainer());
+          ImageViewerPlugin<DicomImageElement> container =
+              eventManager.getSelectedView2dContainer();
+          stopFreeRotation(container);
+          showCrosshairInLinkedPlanes(container, ActionW.CROSSHAIR.cmd().equals(command));
           refresh();
         });
+  }
+
+  /** The planes of a registered pair show the crosshair while its tool is chosen. */
+  private static void showCrosshairInLinkedPlanes(
+      ImageViewerPlugin<DicomImageElement> container, boolean on) {
+    if (container == null) {
+      return;
+    }
+    for (ViewCanvas<DicomImageElement> v : container.getImagePanels()) {
+      if (v instanceof MprView mprView && mprView.getMprController().isLinked()) {
+        mprView.getMprController().setCrosshairTool(on);
+      }
+    }
   }
 
   private void applyToSelectedView() {

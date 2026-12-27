@@ -116,6 +116,7 @@ public class MprController
   private final Map<MprView, ViewModelChangeListener> zoomPanListeners = new IdentityHashMap<>();
   private boolean propagating;
   private boolean freeRotation;
+  private boolean crosshairTool;
   private double scrollStep = 1.0;
   private Point freeRotationLast;
   private Point freeRotationPivot;
@@ -664,6 +665,23 @@ public class MprController
     }
   }
 
+  public boolean isLinked() {
+    return linked != null;
+  }
+
+  /**
+   * Shows the crosshair in the planes while the crosshair tool is on, and lets a click move it
+   * anywhere in the plane. Meant for the planes of a registered pair, which hide it otherwise.
+   */
+  public void setCrosshairTool(boolean on) {
+    crosshairTool = on;
+    for (MprView view : getMprViews()) {
+      if (view != null) {
+        view.showCrossLines(on, false);
+      }
+    }
+  }
+
   private boolean startFreeRotation(MouseEvent e, MprView view) {
     MprAxis axis = view.getMprAxis();
     Point2D pt = view.getPlaneCoordinatesFromMouse(e.getX(), e.getY());
@@ -784,7 +802,7 @@ public class MprController
           return;
         }
         Point2D pt = view.getPlaneCoordinatesFromMouse(e.getX(), e.getY());
-        if (center.distance(pt.getX(), pt.getY(), center.z) <= 20.0) {
+        if (crosshairTool || center.distance(pt.getX(), pt.getY(), center.z) <= 20.0) {
           e.consume();
           adjusting = true;
           updatePosition(view, pt, center);

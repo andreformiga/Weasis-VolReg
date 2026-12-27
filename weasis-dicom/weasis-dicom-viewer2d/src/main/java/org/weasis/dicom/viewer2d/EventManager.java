@@ -577,6 +577,10 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
     }
   }
 
+  private static boolean isLinkedPlane(ViewCanvas<DicomImageElement> view) {
+    return view instanceof MprView mprView && mprView.getMprController().isLinked();
+  }
+
   private static boolean allowsRegisteredScroll(ViewCanvas<DicomImageElement> view) {
     return !(view.getActionValue(ActionW.SYNCH_LINK.cmd()) instanceof ViewSynchData sync)
         || (sync.isActionEnable(ActionW.SCROLL_SERIES.cmd())
@@ -1553,7 +1557,8 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
     boolean tiled = viewport != null && viewport.isTiled();
     getAction(MipMenu.AVAILABLE).ifPresent(a -> a.enableAction(volume && !tiled));
 
-    getAction(ActionW.CROSSHAIR).ifPresent(a -> a.enableAction(!isMprOrOblique));
+    getAction(ActionW.CROSSHAIR)
+        .ifPresent(a -> a.enableAction(!isMprOrOblique || isLinkedPlane(view2d)));
     updateKeyObjectComponentsListener(view2d);
     updateFusionComponentsListener(view2d);
 

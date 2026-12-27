@@ -83,6 +83,21 @@ public final class FusionController {
   }
 
   /**
+   * The registration that links the frames of reference of two series, even when the pair itself
+   * was not the one registered, or null. The series are not registered by this; they only reuse the
+   * matrix of the registered pair that shares their frames.
+   */
+  static RegisteredTransforms.FrameMatch getTransformBetweenFrames(
+      MediaSeries<DicomImageElement> source, MediaSeries<DicomImageElement> target) {
+    if (source == null || target == null) {
+      return null;
+    }
+    return registeredTransforms.getByFrames(
+        TagD.getTagValue(source, Tag.FrameOfReferenceUID, String.class),
+        TagD.getTagValue(target, Tag.FrameOfReferenceUID, String.class));
+  }
+
+  /**
    * Registers a 4x4 row-major LPS matrix (Fixed -> Moving) for {@code (baseSeries, overlaySeries)}
    * and activates 3D resliced fusion on the active 2D view or across all 3 MPR planes.
    */
@@ -105,7 +120,12 @@ public final class FusionController {
         || baseUid.equals(overlayUid)) {
       throw new IllegalArgumentException("Registration requires two distinct series UIDs");
     }
-    registeredTransforms.put(baseUid, overlayUid, matrix);
+    registeredTransforms.put(
+        baseUid,
+        overlayUid,
+        TagD.getTagValue(baseSeries, Tag.FrameOfReferenceUID, String.class),
+        TagD.getTagValue(overlaySeries, Tag.FrameOfReferenceUID, String.class),
+        matrix);
     GuiExecutor.execute(() -> activateRegisteredFusion(baseSeries, overlaySeries, matrix));
   }
 
