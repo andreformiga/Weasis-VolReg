@@ -24,6 +24,7 @@ import org.weasis.core.ui.util.WtoolBar;
 import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.viewer2d.EventManager;
 import org.weasis.dicom.viewer2d.Messages;
+import org.weasis.dicom.viewer2d.View2d;
 
 /**
  * Tools that act on the planes of the reconstruction as a whole. On a plain 2D view the free
@@ -88,6 +89,8 @@ public class MprToolBar extends WtoolBar implements SeriesViewerListener {
     for (ViewCanvas<DicomImageElement> v : container.getImagePanels()) {
       if (v instanceof MprView mprView && mprView.getMprController().isLinked()) {
         mprView.getMprController().setCrosshairTool(on);
+      } else if (!on && v instanceof View2d view2d) {
+        view2d.clearCrosshairMark();
       }
     }
   }

@@ -277,6 +277,16 @@ public interface ViewCanvas<E extends ImageElement>
   }
 
   /**
+   * Marks a position of the image with a small X, open at its centre, to relate the same place
+   * across views; {@code null} removes the mark.
+   *
+   * @param imagePoint position in the coordinates of the graphics
+   */
+  default void setReferenceMark(Point2D imagePoint) {
+    // No mark by default
+  }
+
+  /**
    * Gives an image back the calibration it has without the user's one: the image's own, and for the
    * displayed image whatever the view applies on top of it.
    */

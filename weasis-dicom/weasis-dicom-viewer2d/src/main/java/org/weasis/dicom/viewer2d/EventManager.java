@@ -270,6 +270,8 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
       WProperties.setProperty(options, PRManager.PR_APPLY, prefNode, Boolean.FALSE.toString());
 
       WProperties.setProperty(options, View2d.P_CROSSHAIR_MODE, prefNode, "1");
+      WProperties.setProperty(
+          options, View2d.P_CROSSHAIR_STYLE, prefNode, Integer.toString(CrosshairMark.STYLE_MARK));
       WProperties.setProperty(options, View2d.P_CROSSHAIR_CENTER_GAP, prefNode, "40");
       WProperties.setProperty(
           options,
@@ -1744,6 +1746,10 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
 
       BundlePreferences.putIntPreferences(
           prefNode, View2d.P_CROSSHAIR_MODE, options.getIntProperty(View2d.P_CROSSHAIR_MODE, 1));
+      BundlePreferences.putIntPreferences(
+          prefNode,
+          View2d.P_CROSSHAIR_STYLE,
+          options.getIntProperty(View2d.P_CROSSHAIR_STYLE, CrosshairMark.STYLE_MARK));
       BundlePreferences.putIntPreferences(
           prefNode,
           View2d.P_CROSSHAIR_CENTER_GAP,
