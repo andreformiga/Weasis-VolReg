@@ -112,6 +112,10 @@ public class MprController
   private boolean graphicsRefreshing;
   private Timer scrollEndTimer;
   private MprController linked;
+
+  /** Shift of the center of this volume's space to the same point in the linked volume's. */
+  private final Vector3d linkOffset = new Vector3d();
+
   private boolean panZoomSyncing;
   private final Map<MprView, ViewModelChangeListener> zoomPanListeners = new IdentityHashMap<>();
   private boolean propagating;
@@ -1217,16 +1221,57 @@ public class MprController
    * the other. Both volumes must be on the same grid, as a series reconstructed on another one.
    */
   public static boolean link(MprController first, MprController second) {
-    Volume<?, ?> a = first.volume;
-    Volume<?, ?> b = second.volume;
-    if (a == null || b == null || a.getSliceSize() != b.getSliceSize()) {
+    Vector3d offset = gridOffset(first.volume, second.volume);
+    if (offset == null) {
       return false;
     }
     first.linked = second;
     second.linked = first;
+    first.linkOffset.set(offset);
+    second.linkOffset.set(offset).negate();
     first.propagateToLinked();
     first.linkZoomAndPan(second);
     return true;
+  }
+
+  /**
+   * The shift, in the center coordinates of the first volume, that gives the center of the second
+   * volume for the same patient point, or null when the two cannot be linked. Volumes of the same
+   * voxel size and orientation may differ in extent: the second one only has to cover the same
+   * frame.
+   */
+  static Vector3d gridOffset(Volume<?, ?> a, Volume<?, ?> b) {
+    if (a == null || b == null) {
+      return null;
+    }
+    if (a.isBasic() || b.isBasic()) {
+      return a.getSliceSize() == b.getSliceSize() && a.getSize().equals(b.getSize())
+          ? new Vector3d()
+          : null;
+    }
+    if (!sameVoxelGrid(a, b)) {
+      return null;
+    }
+    // The volumes may differ slightly in slice step: relate them where the first one is centered
+    Vector3i size = a.getSize();
+    Vector3d probe = a.voxelToLps(size.x / 2.0, size.y / 2.0, size.z / 2.0, new Vector3d());
+    return centerOf(b, probe).sub(centerOf(a, probe));
+  }
+
+  private static boolean sameVoxelGrid(Volume<?, ?> a, Volume<?, ?> b) {
+    return LinkedGrid.similar(a.getPixelRatio(), b.getPixelRatio())
+        && a.getVolumeAxisX().equals(b.getVolumeAxisX(), 1e-6)
+        && a.getVolumeAxisY().equals(b.getVolumeAxisY(), 1e-6)
+        && a.getVolumeAxisZ().equals(b.getVolumeAxisZ(), 1e-6);
+  }
+
+  /** The center coordinates of a patient point (LPS, mm) in the space of a volume. */
+  private static Vector3d centerOf(Volume<?, ?> volume, Vector3d lps) {
+    return LinkedGrid.centerOfVoxel(
+        volume.lpsToVoxel(lps, new Vector3d()),
+        volume.getVoxelRatio(),
+        new Vector3d(volume.getSize()),
+        volume.getSliceSize());
   }
 
   /** Both views show the same zoom and pan, whatever moves them, starting with the first one. */
@@ -1262,10 +1307,24 @@ public class MprController
     if (source.getViewScale() != target.getViewScale()) {
       to.zoom(source.getViewScale());
     }
-    if (source.getModelOffsetX() != target.getModelOffsetX()
-        || source.getModelOffsetY() != target.getModelOffsetY()) {
-      to.setCenter(source.getModelOffsetX(), source.getModelOffsetY());
+    // The image of each volume is centered on its own center: shift the pan by the distance
+    // between the two centers so that a patient point stays at the same place on the screen.
+    Vector3d shift = from.getMprController().panShiftToLinked(from);
+    double x = source.getModelOffsetX() + shift.x;
+    double y = source.getModelOffsetY() + shift.y;
+    if (x != target.getModelOffsetX() || y != target.getModelOffsetY()) {
+      to.setCenter(x, y);
     }
+  }
+
+  /** Shift in the image of a view, from its volume's center to the linked volume's. */
+  private Vector3d panShiftToLinked(MprView view) {
+    if (linked == null || volume == null || linked.volume == null) {
+      return new Vector3d();
+    }
+    Vector3d centers =
+        LinkedGrid.panShift(linkOffset, volume.getSliceSize(), linked.volume.getSliceSize());
+    return axesControl.toDisplay(centers, view);
   }
 
   public void unlink() {
@@ -1290,7 +1349,7 @@ public class MprController
     }
     propagating = true;
     try {
-      other.axesControl.copyStateFrom(axesControl);
+      other.axesControl.copyStateFrom(axesControl, linkOffset);
       other.updateAllViews();
       other.fireCrossHairChanged();
     } finally {

@@ -536,7 +536,7 @@ public class RegistrationTool extends PluginTool {
               refreshOverlayButtonsLater();
               progressBar.setValue(100);
               remember(fixed, moving, result.fixedToMovingLps4x4());
-              statusLabel.setText(doneText(params, result));
+              showWrapped(doneText(params, result));
               continueBatch(true);
             } catch (Exception ex) {
               LOGGER.error("3D registration failed", ex);

@@ -9,6 +9,11 @@
  */
 package org.weasis.dicom.viewer2d.mpr;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,13 +49,51 @@ public final class RegisteredMpr {
         eventManager, container, reconstructedView, view -> linkWhenReady(views, 1, view, ready));
   }
 
+  /** Appends the sizes and voxel steps of a pair that could not be linked, numbers only. */
+  private static void writeDiagnostic(Volume<?, ?> a, Volume<?, ?> b) {
+    if (a == null || b == null) {
+      return;
+    }
+    String line =
+        "unlinked pair: size %s and %s, voxel step %s and %s, basic %s and %s%n"
+            .formatted(
+                a.getSize(),
+                b.getSize(),
+                a.getPixelRatio(),
+                b.getPixelRatio(),
+                a.isBasic(),
+                b.isBasic());
+    Path file =
+        Path.of(
+            System.getProperty("user.home"), ".weasis", "log", "volreg-diagnostic.txt"); // NON-NLS
+    try {
+      Files.createDirectories(file.getParent());
+      Files.writeString(
+          file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    } catch (IOException e) {
+      LOGGER.debug("Cannot write the diagnostic of an unlinked pair", e);
+    }
+  }
+
   private static void linkWhenReady(MprView[] views, int index, MprView view, AtomicInteger ready) {
     views[index] = view;
     if (ready.incrementAndGet() < views.length) {
       return;
     }
     if (!MprController.link(views[0].getMprController(), views[1].getMprController())) {
-      LOGGER.warn("The registered pair does not share a grid, its planes are not linked");
+      var a = views[0].getMprController().getVolume();
+      var b = views[1].getMprController().getVolume();
+      // Sizes and voxel steps only, no patient data
+      LOGGER.warn(
+          "The registered pair does not share a grid, its planes are not linked: size {} and {},"
+              + " voxel step {} and {}, basic {} and {}",
+          a == null ? null : a.getSize(),
+          b == null ? null : b.getSize(),
+          a == null ? null : a.getPixelRatio(),
+          b == null ? null : b.getPixelRatio(),
+          a != null && a.isBasic(),
+          b != null && b.isBasic());
+      writeDiagnostic(a, b);
       return;
     }
     // The crosshair tool is available once the planes are linked

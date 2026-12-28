@@ -321,14 +321,22 @@ public class AxesControl {
   }
 
   /**
-   * Takes the center, rotation and per-plane offsets of another control, whose volume must share
-   * the same grid. The caller refreshes the views.
+   * Takes the center, rotation and per-plane offsets of another control. The center is moved by the
+   * offset between the grids of the two volumes (zero when they share one). The caller refreshes
+   * the views.
    */
-  void copyStateFrom(AxesControl other) {
+  void copyStateFrom(AxesControl other, Vector3d gridOffset) {
     for (Plane plane : Plane.values()) {
       canvasRotationOffset.put(plane, other.getRotationOffset(plane));
     }
-    center = other.getCenter();
+    center = other.getCenter().add(gridOffset);
     setGlobalRotation(other.globalRotation);
+  }
+
+  /** A shift of the volume space as it appears in the image of a canvas (no recentering). */
+  Vector3d toDisplay(Vector3d shift, SliceCanvas canvas) {
+    Vector3d result = new Vector3d(shift);
+    applyRotationMatrix(result, canvas);
+    return result;
   }
 }
