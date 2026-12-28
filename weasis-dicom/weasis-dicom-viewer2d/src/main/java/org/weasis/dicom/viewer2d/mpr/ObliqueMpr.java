@@ -64,6 +64,35 @@ public class ObliqueMpr extends OriginalStack {
         });
   }
 
+  private ObliqueMpr(Plane plane, MediaSeries<DicomImageElement> series, Volume<?, ?> volume) {
+    super(plane, series, null);
+    this.bar = null;
+    this.volume = volume;
+  }
+
+  /** Shows a plane of the volume already built by the controller in the given view. */
+  static void showPlane(MprController controller, MprView view, Plane plane) {
+    Volume<?, ?> built = controller.getVolume();
+    OriginalStack stack = built.getStack();
+    ObliqueMpr mpr =
+        stack instanceof ObliqueMpr same
+            ? same
+            : new ObliqueMpr(stack.getPlane(), stack.getSeries(), built);
+    MprHost host =
+        new MprHost() {
+          @Override
+          public MprController getMprController() {
+            return controller;
+          }
+
+          @Override
+          public MprView getMprView(Plane p) {
+            return p == plane ? view : null;
+          }
+        };
+    mpr.createSeries(new BuildContext(host, view), mpr.setUIDsRef()[plane.ordinal()], plane);
+  }
+
   public void createTransformedVolume() {
     this.volume = Volume.createVolume(this, bar, false);
   }

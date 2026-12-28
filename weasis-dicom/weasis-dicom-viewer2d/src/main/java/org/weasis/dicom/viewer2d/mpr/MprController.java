@@ -673,6 +673,11 @@ public class MprController
     return linked != null;
   }
 
+  /** The controller of the registered series shown on the same plane, or null. */
+  public MprController getLinkedController() {
+    return linked;
+  }
+
   /**
    * Shows the crosshair in the planes while the crosshair tool is on, and lets a click move it
    * anywhere in the plane. Meant for the planes of a registered pair, which hide it otherwise.
@@ -784,7 +789,7 @@ public class MprController
 
   @Override
   public void mousePressed(MouseEvent e) {
-    if (e.isConsumed()) {
+    if (e.isConsumed() || isOnViewButton(e)) {
       return;
     }
     if (freeRotation
@@ -864,6 +869,12 @@ public class MprController
         }
       }
     }
+  }
+
+  /** A press on a button of the view (plane name, menu) must not move the crosshair. */
+  private static boolean isOnViewButton(MouseEvent e) {
+    return e.getSource() instanceof MprView view
+        && view.getViewButtons().stream().anyMatch(b -> b.isVisible() && b.contains(e.getPoint()));
   }
 
   protected Vector3d getPlaneDirection(MprAxis viewAxis, boolean vertical) {
