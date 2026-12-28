@@ -103,6 +103,7 @@ import org.weasis.dicom.codec.seg.SegmentationVolume;
 import org.weasis.dicom.explorer.DicomModel;
 import org.weasis.dicom.viewer2d.CrosshairMark;
 import org.weasis.dicom.viewer2d.Messages;
+import org.weasis.dicom.viewer2d.PlaneLabelButton;
 import org.weasis.dicom.viewer2d.View2d;
 import org.weasis.dicom.viewer2d.mip.MipView;
 import org.weasis.dicom.viewer2d.mpr.MprController.ControlPoints;
@@ -179,6 +180,7 @@ public class MprView extends View2d implements SliceCanvas, ViewProgress {
     // Remove PR and KO buttons
     getViewButtons().clear();
     getViewButtons().add(buildMprButton());
+    getViewButtons().add(new PlaneLabelButton(this));
   }
 
   @Override
@@ -238,6 +240,11 @@ public class MprView extends View2d implements SliceCanvas, ViewProgress {
     if (mprController != null) {
       mprController.initListeners(this);
     }
+  }
+
+  /** Moves a single plane view to another plane of the same volume, whose images come next. */
+  void changePlane(Plane plane) {
+    this.plane = plane;
   }
 
   public Point3 getVolumePoint3FromMouse(int x, int y) {
