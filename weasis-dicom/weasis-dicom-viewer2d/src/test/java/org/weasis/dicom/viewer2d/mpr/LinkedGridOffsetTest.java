@@ -10,6 +10,8 @@
 package org.weasis.dicom.viewer2d.mpr;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -47,5 +49,11 @@ class LinkedGridOffsetTest {
       assertEquals(offsetA.z, offset.z, 1e-9);
     }
     assertEquals(20 + 20 - 20, offsetA.x, 1e-9);
+  }
+
+  @Test
+  void a_difference_of_the_voxel_step_beyond_the_tolerance_is_not_linked() {
+    assertFalse(LinkedGrid.similar(new Vector3d(1, 1, 1), new Vector3d(1, 1, 1.001)));
+    assertTrue(LinkedGrid.similar(new Vector3d(1, 1, 1), new Vector3d(1, 1, 1.00001)));
   }
 }

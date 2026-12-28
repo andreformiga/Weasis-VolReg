@@ -111,8 +111,6 @@ public class MprController
   private final MprGraphicStore graphicStore = new MprGraphicStore();
   private boolean graphicsRefreshing;
   private Timer scrollEndTimer;
-  private static final double RATIO_TOLERANCE = 2e-3;
-
   private MprController linked;
 
   /** Shift of the center of this volume's space to the same point in the linked volume's. */
@@ -1250,17 +1248,10 @@ public class MprController
   }
 
   private static boolean sameVoxelGrid(Volume<?, ?> a, Volume<?, ?> b) {
-    return similar(a.getPixelRatio(), b.getPixelRatio())
+    return LinkedGrid.similar(a.getPixelRatio(), b.getPixelRatio())
         && a.getVolumeAxisX().equals(b.getVolumeAxisX(), 1e-6)
         && a.getVolumeAxisY().equals(b.getVolumeAxisY(), 1e-6)
         && a.getVolumeAxisZ().equals(b.getVolumeAxisZ(), 1e-6);
-  }
-
-  /** The slice step of a stack is a median of measured distances: allow a tiny difference. */
-  private static boolean similar(Vector3d a, Vector3d b) {
-    return Math.abs(a.x - b.x) <= RATIO_TOLERANCE * a.x
-        && Math.abs(a.y - b.y) <= RATIO_TOLERANCE * a.y
-        && Math.abs(a.z - b.z) <= RATIO_TOLERANCE * a.z;
   }
 
   /** The center coordinates of a patient point (LPS, mm) in the space of a volume. */

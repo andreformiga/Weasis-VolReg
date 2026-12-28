@@ -12,7 +12,7 @@ package org.weasis.dicom.viewer2d.mpr;
 import org.joml.Vector3d;
 
 /** Coordinates of the center of an MPR volume, shared by the volumes of a linked pair. */
-final class LinkedGrid {
+public final class LinkedGrid {
   private LinkedGrid() {}
 
   /** Position of a voxel in the center space, a cube of sliceSize centered on the volume. */
@@ -22,5 +22,14 @@ final class LinkedGrid {
         half + ratio.x * (voxel.x - size.x / 2.0),
         half + ratio.y * (voxel.y - size.y / 2.0),
         half + ratio.z * (voxel.z - size.z / 2.0));
+  }
+
+  /** Relative difference allowed between the voxel steps of two volumes of a linked pair. */
+  public static final double RATIO_TOLERANCE = 1e-4;
+
+  public static boolean similar(Vector3d a, Vector3d b) {
+    return Math.abs(a.x - b.x) <= RATIO_TOLERANCE * a.x
+        && Math.abs(a.y - b.y) <= RATIO_TOLERANCE * a.y
+        && Math.abs(a.z - b.z) <= RATIO_TOLERANCE * a.z;
   }
 }

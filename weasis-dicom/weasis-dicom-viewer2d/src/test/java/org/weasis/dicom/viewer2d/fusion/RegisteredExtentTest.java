@@ -10,6 +10,8 @@
 package org.weasis.dicom.viewer2d.fusion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.joml.Vector3d;
@@ -93,5 +95,40 @@ class RegisteredExtentTest {
     assertEquals(
         0.38, RegisteredExtent.medianStep(new double[] {0.38, 0.3801, 0.38, 0.76, 0.38}), 1e-9);
     assertEquals(-1.2, RegisteredExtent.medianStep(new double[] {-1.2, -1.2, -2.4}), 1e-9);
+  }
+
+  /** The steps of a fixed series of uneven spacing around 0.38 mm. */
+  private static double[] unevenSteps(int count) {
+    double[] steps = new double[count];
+    for (int i = 0; i < count; i++) {
+      steps[i] = i % 10 < 7 ? 0.38 : 0.381;
+    }
+    return steps;
+  }
+
+  @Test
+  void a_reconstruction_spaced_by_the_mean_was_refused_and_by_the_median_is_linked() {
+    double[] fixed = unevenSteps(780);
+    double fixedMedian = RegisteredExtent.medianStep(fixed);
+    double mean = java.util.Arrays.stream(fixed).average().orElseThrow();
+    // 300 extra slices at each end, as for a long moving series
+    double[] withMean = new double[780 + 600];
+    double[] withMedian = new double[780 + 600];
+    System.arraycopy(fixed, 0, withMean, 300, 780);
+    System.arraycopy(fixed, 0, withMedian, 300, 780);
+    java.util.Arrays.fill(withMean, 0, 300, mean);
+    java.util.Arrays.fill(withMean, 1080, 1380, mean);
+    java.util.Arrays.fill(withMedian, 0, 300, fixedMedian);
+    java.util.Arrays.fill(withMedian, 1080, 1380, fixedMedian);
+    double stepMean = RegisteredExtent.medianStep(withMean);
+    // The step the MPR measures on the reconstruction compared to the one of the fixed series
+    assertFalse(
+        org.weasis.dicom.viewer2d.mpr.LinkedGrid.similar(
+            new Vector3d(0.38, 0.38, fixedMedian), new Vector3d(0.38, 0.38, stepMean)));
+    // With the step of the fixed series imposed, both volumes have the same step
+    assertTrue(
+        org.weasis.dicom.viewer2d.mpr.LinkedGrid.similar(
+            new Vector3d(0.38, 0.38, fixedMedian), new Vector3d(0.38, 0.38, fixedMedian)));
+    assertEquals(fixedMedian, RegisteredExtent.medianStep(withMedian), 1e-4);
   }
 }

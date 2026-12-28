@@ -27,6 +27,7 @@ import org.weasis.core.api.media.data.TagW.TagType;
 import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.codec.SortSeriesStack;
 import org.weasis.dicom.codec.geometry.GeometryOfSlice;
+import org.weasis.dicom.viewer2d.fusion.RegisteredResliceSeries;
 import org.weasis.dicom.viewer2d.mip.SeriesBuilder;
 import org.weasis.dicom.viewer2d.mpr.MprView.Plane;
 
@@ -86,6 +87,11 @@ public abstract class OriginalStack extends AbstractStack {
    * correction for non-orthogonal orientations (column/row shear).
    */
   protected double initSliceSpace() {
+    // A reconstruction keeps the step of the series it was made on, so that the two stay in step
+    if (series.getTagValue(RegisteredResliceSeries.SLICE_STEP) instanceof Double step && step > 0) {
+      checkSliceParallelism();
+      return step;
+    }
     if (sourceStack == null || sourceStack.size() < 2) {
       return 0.0;
     }

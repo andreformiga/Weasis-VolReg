@@ -25,6 +25,7 @@ import org.joml.Vector3d;
 import org.weasis.core.api.media.data.MediaElement;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.TagW;
+import org.weasis.core.api.media.data.TagW.TagType;
 import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.TagD;
@@ -47,6 +48,12 @@ public final class RegisteredResliceSeries extends DicomSeries {
     this.fixed = fixed;
     this.moving = moving;
   }
+
+  /**
+   * Distance between the slices of the reconstruction, the one the MPR measures on the fixed
+   * series.
+   */
+  public static final TagW SLICE_STEP = new TagW("RegisteredSliceStep", TagType.DOUBLE);
 
   /** Value shown as air where the reconstruction lies outside the moving volume (CT). */
   static final float CT_AIR = -1024f;
@@ -101,6 +108,7 @@ public final class RegisteredResliceSeries extends DicomSeries {
     var padding =
         RegisteredExtent.Padding.of(fixedToMoving, corners, slices.get(0).getRawSliceGeometry());
     double step = stepOf(slices);
+    result.setTag(SLICE_STEP, Math.abs(step));
     for (int k = extent.first(); k <= extent.last(); k++) {
       int pos = Math.max(0, Math.min(slices.size() - 1, k));
       DicomImageElement source = slices.get(pos);
@@ -174,17 +182,20 @@ public final class RegisteredResliceSeries extends DicomSeries {
     return corners;
   }
 
-  /** Signed distance along the normal between two fixed slices: the median, as the MPR stack. */
+  /** Signed distance between two fixed slices: the median of the slice positions, as the MPR. */
   private static double stepOf(List<DicomImageElement> slices) {
     if (slices.size() < 2) {
       return 0;
     }
-    var normal = slices.get(0).getRawSliceGeometry().getNormal();
     double[] steps = new double[slices.size() - 1];
+    Double previous = slices.get(0).getTagValue(TagW.SlicePosition) instanceof Double d ? d : null;
     for (int i = 1; i < slices.size(); i++) {
-      var previous = slices.get(i - 1).getRawSliceGeometry().getTLHC();
-      var current = slices.get(i).getRawSliceGeometry().getTLHC();
-      steps[i - 1] = new Vector3d(current).sub(previous).dot(normal);
+      Double current = slices.get(i).getTagValue(TagW.SlicePosition) instanceof Double d ? d : null;
+      if (previous == null || current == null) {
+        return 0;
+      }
+      steps[i - 1] = current - previous;
+      previous = current;
     }
     return RegisteredExtent.medianStep(steps);
   }
