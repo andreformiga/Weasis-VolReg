@@ -15,6 +15,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.font.TextAttribute;
+import java.awt.geom.Point2D;
 import java.util.Arrays;
 import java.util.Map;
 import org.dcm4che3.data.Tag;
@@ -37,6 +38,7 @@ import org.weasis.core.api.media.data.TagView;
 import org.weasis.core.api.media.data.TagW;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.api.util.FontTools;
+import org.weasis.core.ui.editor.image.ViewButton;
 import org.weasis.core.ui.editor.image.ViewCanvas;
 import org.weasis.core.ui.model.layer.AbstractInfoLayer;
 import org.weasis.core.ui.model.layer.LayerAnnotation;
@@ -604,10 +606,12 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
 
     OrientationInfo orientInfo = getOrientationInfo(image, series);
 
+    int planStart = -1;
     if (orientInfo != null) {
       paintOrientationLabels(g2, orientInfo, midX, midY, fontHeight);
       if (orientInfo.plan() != null) {
         orientation.append(" - ");
+        planStart = orientation.length();
         orientation.append(orientInfo.plan());
       }
       orientation.append(StringUtil.SPACE);
@@ -619,6 +623,59 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
     if (orientInfo != null && orientInfo.plan() != null && view2DPane instanceof MprView) {
       paintPlanIndicator(
           g2, orientInfo.plan(), orientation.toString(), bound, fontMetrics, midFontHeight);
+    }
+    updatePlaneButton(g2, orientation.toString(), planStart, offsetY, fontMetrics, midFontHeight);
+  }
+
+  /** The plane name is a button when the orientation of the slices can be changed. */
+  private void updatePlaneButton(
+      Graphics2D g2,
+      String label,
+      int planStart,
+      float baseline,
+      FontMetrics fontMetrics,
+      int midFontHeight) {
+    PlaneLabelButton button =
+        view2DPane.getViewButtons().stream()
+            .filter(PlaneLabelButton.class::isInstance)
+            .map(PlaneLabelButton.class::cast)
+            .findFirst()
+            .orElse(null);
+    if (button == null) {
+      return;
+    }
+    boolean active = planStart >= 0 && button.isApplicable();
+    button.setVisible(active);
+    if (!active) {
+      return;
+    }
+    int x = border + fontMetrics.stringWidth(label.substring(0, planStart));
+    int textEnd = border + fontMetrics.stringWidth(label);
+    int square = midFontHeight - fontMetrics.getDescent();
+    // Room for the color square (MPR views) and the arrow that tells it opens a menu
+    int arrow = Math.max(square / 2, GuiUtils.getScaleLength(5));
+    int end = textEnd + (view2DPane instanceof MprView ? square + arrow : arrow);
+    int top = (int) baseline - fontMetrics.getAscent();
+    button.setFrame(x, top, end - x, fontMetrics.getHeight());
+
+    int arrowX = end - arrow;
+    int arrowY = (int) baseline - arrow;
+    g2.setColor(Color.WHITE);
+    g2.fillPolygon(
+        new int[] {arrowX, arrowX + arrow, arrowX + arrow / 2},
+        new int[] {arrowY, arrowY, arrowY + arrow / 2 + 1},
+        3);
+    if (button.isHover()) {
+      g2.drawLine(x, (int) baseline + 2, textEnd, (int) baseline + 2);
+    }
+  }
+
+  @Override
+  protected void positionAndDrawButton(
+      Graphics2D g2d, ViewButton b, int space, Point2D topRight, Point2D.Double midy) {
+    // The plane button is placed on its label, not in a corner
+    if (!(b instanceof PlaneLabelButton)) {
+      super.positionAndDrawButton(g2d, b, space, topRight, midy);
     }
   }
 
