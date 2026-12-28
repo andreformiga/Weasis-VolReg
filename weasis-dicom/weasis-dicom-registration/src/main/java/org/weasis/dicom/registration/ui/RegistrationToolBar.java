@@ -9,6 +9,7 @@
  */
 package org.weasis.dicom.registration.ui;
 
+import org.weasis.core.api.util.Bundles;
 import java.awt.AWTEvent;
 import java.awt.Component;
 import java.awt.Cursor;
@@ -171,7 +172,7 @@ public class RegistrationToolBar extends WtoolBar {
     }
     movings.add(series);
     if (shift) {
-      report(String.format(Messages.getString("pick.more"), movings.size()));
+      report(Bundles.format(Messages.getString("pick.more"), movings.size()));
     } else {
       finishPicking();
     }

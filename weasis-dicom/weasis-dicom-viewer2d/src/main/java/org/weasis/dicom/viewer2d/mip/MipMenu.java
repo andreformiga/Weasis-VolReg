@@ -37,12 +37,13 @@ import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.DecFormatter;
 import org.weasis.core.api.gui.util.Feature.BasicActionStateValue;
 import org.weasis.core.api.gui.util.GuiUtils;
+import org.weasis.core.api.gui.util.WinUtil;
 import org.weasis.core.api.media.data.MediaSeries;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.ui.editor.image.DefaultView2d;
 import org.weasis.core.ui.editor.image.ImageViewerPlugin;
 import org.weasis.core.ui.editor.image.ViewCanvas;
 import org.weasis.core.ui.editor.image.ViewSynchData;
-import org.weasis.core.util.StringUtil;
 import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.codec.utils.DicomMediaUtils;
 import org.weasis.dicom.explorer.LoadLocalDicom;
@@ -287,13 +288,13 @@ public final class MipMenu {
     convLabel.setPreferredSize(new Dimension(fm.stringWidth(" = 9999.9 mm"), fm.getHeight()));
 
     var panel = new JPanel(new FlowLayout(FlowLayout.LEADING));
-    panel.add(new JLabel(Messages.getString("MipView.img_extend") + StringUtil.COLON));
+    panel.add(new JLabel(Bundles.field(Messages.getString("MipView.img_extend"))));
     panel.add(spinner);
     panel.add(convLabel);
 
     int result =
         JOptionPane.showConfirmDialog(
-            null,
+            WinUtil.getValidComponent(v == null ? null : v.getJComponent()),
             panel,
             Messages.getString("custom.thickness"),
             JOptionPane.OK_CANCEL_OPTION,

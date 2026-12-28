@@ -9,6 +9,7 @@
  */
 package org.weasis.dicom.registration.ui;
 
+import org.weasis.core.api.util.Bundles;
 import bibliothek.gui.dock.common.CLocation;
 import bibliothek.gui.dock.common.mode.ExtendedMode;
 import java.awt.Component;
@@ -171,14 +172,14 @@ public class RegistrationTool extends PluginTool {
     if (cause instanceof RegistrationRejectedException rejected) {
       return switch (rejected.getReason()) {
         case LOW_OVERLAP ->
-            String.format(
+            Bundles.format(
                 Messages.getString("rejected.overlap"), Math.round(100 * rejected.getValue()));
         case POOR_MATCH -> Messages.getString("rejected.mismatch");
       };
     }
     String detail =
         cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
-    return String.format(Messages.getString("status.failed"), detail);
+    return Bundles.format(Messages.getString("status.failed"), detail);
   }
 
   /** Registers each moving series, one after the other, onto the fixed one. */
@@ -227,7 +228,7 @@ public class RegistrationTool extends PluginTool {
     startRegistration(fixed, moving);
     if (queueTotal > 1 && !runBtn.isEnabled()) {
       statusLabel.setText(
-          String.format(Messages.getString("status.batch"), queueTotal - queue.size(), queueTotal));
+          Bundles.format(Messages.getString("status.batch"), queueTotal - queue.size(), queueTotal));
     }
   }
 
@@ -253,7 +254,7 @@ public class RegistrationTool extends PluginTool {
               String desc = TagD.getTagValue(series, Tag.SeriesDescription, String.class);
               Integer num = TagD.getTagValue(series, Tag.SeriesNumber, Integer.class);
               setText(
-                  String.format(
+                  Bundles.format(
                       Messages.getString("series.item"),
                       modality != null ? modality : Messages.getString("series.unknown.modality"),
                       num != null ? num : Messages.getString("series.unknown.number"),
@@ -449,7 +450,7 @@ public class RegistrationTool extends PluginTool {
     }
     fixedCombo.setModel(bases);
     movingCombo.setModel(overlays);
-    statusLabel.setText(String.format(Messages.getString("status.candidates"), overlays.getSize()));
+    statusLabel.setText(Bundles.format(Messages.getString("status.candidates"), overlays.getSize()));
   }
 
   private void startRegistrationWorker() {
@@ -551,12 +552,12 @@ public class RegistrationTool extends PluginTool {
   /** Mean squares are in HU squared: their root is the typical difference in HU. */
   static String doneText(RegistrationParameters params, RegistrationResult result) {
     if (params.meanSquares()) {
-      return String.format(
+      return Bundles.format(
           Messages.getString("status.done.hu"),
           Math.sqrt(Math.max(0.0, result.finalMetricValue())),
           result.iterations());
     }
-    return String.format(
+    return Bundles.format(
         Messages.getString("status.done"), result.finalMetricValue(), result.iterations());
   }
 
@@ -582,7 +583,7 @@ public class RegistrationTool extends PluginTool {
     // Cancel is the default answer: a wrong registration is worse than none
     return JOptionPane.showOptionDialog(
             this,
-            String.format(Messages.getString(key), mm),
+            Bundles.format(Messages.getString(key), mm),
             Messages.getString("tool.title"),
             JOptionPane.DEFAULT_OPTION,
             JOptionPane.WARNING_MESSAGE,

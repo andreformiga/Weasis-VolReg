@@ -52,6 +52,7 @@ import java.awt.Rectangle;
 import java.awt.Taskbar;
 import java.awt.Taskbar.Feature;
 import java.awt.Toolkit;
+import java.awt.Window;
 import java.awt.datatransfer.Transferable;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
@@ -109,7 +110,6 @@ import javax.swing.JTextPane;
 import javax.swing.KeyStroke;
 import javax.swing.RootPaneContainer;
 import javax.swing.ScrollPaneConstants;
-import javax.swing.TransferHandler.DropLocation;
 import javax.swing.WindowConstants;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
@@ -144,6 +144,7 @@ import org.weasis.core.api.media.data.Series;
 import org.weasis.core.api.media.data.TagW;
 import org.weasis.core.api.service.UICore;
 import org.weasis.core.api.service.WProperties;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.JsonUtil;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
@@ -739,26 +740,10 @@ public class WeasisWin {
         int y = localPersistence.getIntProperty("last.window.y", 0);
         int w = localPersistence.getIntProperty("last.window.width", Integer.MAX_VALUE);
         int h = localPersistence.getIntProperty("last.window.height", Integer.MAX_VALUE);
-        Rectangle lastWin = new Rectangle(x, y, w, h);
-        Rectangle intersection = lastWin.intersection(b);
-        int localArea = lastWin.width * lastWin.height;
-        int intersectionArea = intersection.width * intersection.height;
-
-        // Only If window is more than 25% within the screen
-        if (intersectionArea >= 0.25 * localArea) {
-          if (x < b.x) {
-            x = b.x;
-          }
-          if (y < b.y) {
-            y = b.y;
-          }
-          if (w > b.width) {
-            w = b.width;
-          }
-          if (h > b.height) {
-            h = b.height;
-          }
-          b = new Rectangle(x, y, w, h);
+        // the last bounds when a quarter of the window is on the screen, moved whole onto it
+        Rectangle restored = WinUtil.restoredBounds(new Rectangle(x, y, w, h), b);
+        if (restored != null) {
+          b = restored;
         }
       }
     } else {
@@ -915,7 +900,7 @@ public class WeasisWin {
 
     final JMenuItem aboutMenuItem =
         new JMenuItem(
-            String.format(Messages.getString("WeasisAboutBox.about"), AppProperties.WEASIS_NAME));
+            Bundles.format(Messages.getString("WeasisAboutBox.about"), AppProperties.WEASIS_NAME));
     aboutMenuItem.addActionListener(
         e -> {
           ColorLayerUI layer = ColorLayerUI.createTransparentLayerUI(rootPaneContainer);
@@ -1183,7 +1168,8 @@ public class WeasisWin {
     toolMenu.addPopupMenuListener();
     menuView.add(toolMenu);
 
-    DynamicMenu explorerMenu = new DynamicMenu("Explorer") { // NON-NLS
+    DynamicMenu explorerMenu =
+        new DynamicMenu(Messages.getString("WeasisWin.explorer")) {
 
           @Override
           public void popupMenuWillBecomeVisible() {
@@ -1368,6 +1354,25 @@ public class WeasisWin {
 
   private class SeriesHandler extends SequenceHandler {
 
+    /** The component files are dropped on and the place of the drop in it, during a drop only. */
+    private Component dropTarget;
+
+    private Point dropPoint;
+
+    @Override
+    public boolean importData(TransferSupport support) {
+      if (support.isDrop()) {
+        dropTarget = support.getComponent();
+        dropPoint = support.getDropLocation().getDropPoint();
+      }
+      try {
+        return super.importData(support);
+      } finally {
+        dropTarget = null;
+        dropPoint = null;
+      }
+    }
+
     @Override
     protected boolean importDataExt(TransferSupport support) {
       try {
@@ -1452,7 +1457,7 @@ public class WeasisWin {
 
     private void processDirectories(List<DataExplorerView> explorers, List<Path> dirs) {
       if (!dirs.isEmpty() && !explorers.isEmpty()) {
-        importInExplorer(explorers, dirs, null);
+        importInExplorer(explorers, dirs, dropTarget, dropPoint);
       }
     }
 
@@ -1467,7 +1472,7 @@ public class WeasisWin {
           files.forEach(
               file -> ViewerPluginBuilder.openInDefaultViewer(file, ViewerOpenOptions.defaults()));
         } else {
-          importInExplorer(compatibleExplorers, files, null);
+          importInExplorer(compatibleExplorers, files, dropTarget, dropPoint);
         }
       }
     }
@@ -1488,19 +1493,23 @@ public class WeasisWin {
   }
 
   private void importInExplorer(
-      List<DataExplorerView> explorers, List<Path> paths, DropLocation dropLocation) {
+      List<DataExplorerView> explorers, List<Path> paths, Component target, Point point) {
     File[] files = paths.stream().map(Path::toFile).toArray(File[]::new);
 
     if (explorers.size() == 1) {
       explorers.getFirst().importFiles(files, true);
     } else {
-      showExplorerSelectionMenu(explorers, files, dropLocation);
+      showExplorerSelectionMenu(explorers, files, target, point);
     }
   }
 
+  /**
+   * Asks which explorer imports the files, at the place of the drop, or centered over the window
+   * the user works in when the files come from a menu: the menu opens on the screen of what
+   * triggered it, not over the main window.
+   */
   private void showExplorerSelectionMenu(
-      List<DataExplorerView> explorers, File[] files, DropLocation dropLocation) {
-    Point location = determineMenuLocation(dropLocation);
+      List<DataExplorerView> explorers, File[] files, Component target, Point point) {
     JPopupMenu popup = new JPopupMenu();
 
     for (DataExplorerView explorer : explorers) {
@@ -1510,15 +1519,25 @@ public class WeasisWin {
       popup.add(item);
     }
 
-    popup.show(getFrame(), location.x, location.y);
+    boolean onTarget = target != null && target.isShowing();
+    Component invoker = onTarget ? target : workingWindow();
+    Point location;
+    if (onTarget && point != null) {
+      location = point;
+    } else {
+      Dimension size = popup.getPreferredSize();
+      location =
+          new Point(
+              Math.max(0, (invoker.getWidth() - size.width) / 2),
+              Math.max(0, (invoker.getHeight() - size.height) / 2));
+    }
+    popup.show(invoker, location.x, location.y);
   }
 
-  private Point determineMenuLocation(DropLocation dropLocation) {
-    if (dropLocation != null) {
-      return dropLocation.getDropPoint();
-    }
-    Rectangle bounds = getFrame().getBounds();
-    return new Point((int) bounds.getCenterX(), (int) bounds.getCenterY());
+  /** The window the user works in (focused first), else the main window. */
+  private Window workingWindow() {
+    Window window = GuiUtils.getUICore().getActiveWindow();
+    return window != null && window.isShowing() ? window : getFrame();
   }
 
   public static class HidingEclipseThemeConnector extends CommonEclipseThemeConnector {

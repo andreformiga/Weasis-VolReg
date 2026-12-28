@@ -35,6 +35,7 @@ import org.weasis.core.api.media.data.Series;
 import org.weasis.core.api.media.data.TagReadable;
 import org.weasis.core.api.media.data.TagView;
 import org.weasis.core.api.media.data.TagW;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.api.util.FontTools;
 import org.weasis.core.ui.editor.image.ViewCanvas;
@@ -312,14 +313,11 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
   }
 
   private String buildPixelInfoText() {
-    StringBuilder sb = new StringBuilder(Messages.getString("InfoLayer.pixel"));
-    sb.append(StringUtil.COLON_AND_SPACE);
-    if (pixelInfo != null) {
-      sb.append(pixelInfo.getPixelValueText());
-      sb.append(" - ");
-      sb.append(pixelInfo.getPixelPositionText());
-    }
-    return sb.toString();
+    String value =
+        pixelInfo == null
+            ? ""
+            : pixelInfo.getPixelValueText() + " - " + pixelInfo.getPixelPositionText();
+    return Bundles.labeled(Messages.getString("InfoLayer.pixel"), value);
   }
 
   private float paintWindowLevel(
@@ -362,11 +360,10 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
 
   private String buildWindowLevelText(Number window, Number level, boolean outside) {
     StringBuilder sb = new StringBuilder();
-    sb.append(ActionW.WINLEVEL.getTitle());
-    sb.append(StringUtil.COLON_AND_SPACE);
-    sb.append(DecFormatter.allNumber(window));
-    sb.append("/");
-    sb.append(DecFormatter.allNumber(level));
+    sb.append(
+        Bundles.labeled(
+            ActionW.WINLEVEL.getTitle(),
+            formatWindowLevel(window) + "/" + formatWindowLevel(level)));
 
     if (outside) {
       sb.append(" - ");
@@ -375,21 +372,29 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
     return sb.toString();
   }
 
+  /** A value too small for the usual format would read as 0 (activity maps, ratios). */
+  private static String formatWindowLevel(Number value) {
+    double abs = Math.abs(value.doubleValue());
+    if (abs > 0.0 && abs < 0.05) {
+      return DecFormatter.scientificFormat(value);
+    }
+    return DecFormatter.allNumber(value);
+  }
+
   private float paintZoom(Graphics2D g2, float drawY, int fontHeight) {
     String zoomText =
-        Messages.getString("InfoLayer.zoom")
-            + StringUtil.COLON_AND_SPACE
-            + DecFormatter.percentTwoDecimal(view2DPane.getViewModel().getViewScale());
+        Bundles.labeled(
+            Messages.getString("InfoLayer.zoom"),
+            DecFormatter.percentTwoDecimal(view2DPane.getViewModel().getViewScale()));
     FontTools.paintFontOutline(g2, zoomText, border, drawY);
     return drawY - fontHeight;
   }
 
   private float paintRotation(Graphics2D g2, float drawY, int fontHeight) {
     String rotationText =
-        Messages.getString("InfoLayer.angle")
-            + StringUtil.COLON_AND_SPACE
-            + view2DPane.getActionValue(ActionW.ROTATION.cmd())
-            + " °";
+        Bundles.labeled(
+            Messages.getString("InfoLayer.angle"),
+            view2DPane.getActionValue(ActionW.ROTATION.cmd()) + " °");
     FontTools.paintFontOutline(g2, rotationText, border, drawY);
     return drawY - fontHeight;
   }
@@ -407,9 +412,7 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
   }
 
   private String buildFrameText(DicomImageElement image) {
-    StringBuilder buf = new StringBuilder(Messages.getString("InfoLayer.frame"));
-    buf.append(StringUtil.COLON_AND_SPACE);
-
+    StringBuilder buf = new StringBuilder();
     Integer inst = TagD.getTagValue(image, Tag.InstanceNumber, Integer.class);
     if (inst != null) {
       buf.append("[").append(inst).append("] ");
@@ -424,7 +427,7 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
                 (Filter<DicomImageElement>)
                     view2DPane.getActionValue(ActionW.FILTERED_SERIES.cmd())));
 
-    return buf.toString();
+    return Bundles.labeled(Messages.getString("InfoLayer.frame"), buf);
   }
 
   private float paintProgressionIndicator(Graphics2D g2, double imgProgression, float drawY) {
@@ -824,7 +827,7 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       Graphics2D g2, DicomImageElement image, float midX, float y, float fontHeight) {
     String tsuid = TagD.getTagValue(image, Tag.TransferSyntaxUID, String.class);
     if (StringUtil.hasText(tsuid)) {
-      tsuid = Messages.getString("InfoLayer.tsuid") + StringUtil.COLON_AND_SPACE + tsuid;
+      tsuid = Bundles.labeled(Messages.getString("InfoLayer.tsuid"), tsuid);
       y += fontHeight;
       FontTools.paintColorFontOutline(
           g2,
@@ -867,8 +870,7 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
 
   private static String buildLossyCompressionInfo(TagReadable taggable) {
     double[] rates = TagD.getTagValue(taggable, Tag.LossyImageCompressionRatio, double[].class);
-    StringBuilder buf = new StringBuilder(Messages.getString("InfoLayer.lossy"));
-    buf.append(StringUtil.COLON_AND_SPACE);
+    StringBuilder buf = new StringBuilder();
 
     if (rates != null && rates.length > 0) {
       for (int i = 0; i < rates.length; i++) {
@@ -883,7 +885,7 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
         buf.append(StringUtil.getTruncatedString(val, 25, Suffix.THREE_PTS));
       }
     }
-    return buf.toString();
+    return Bundles.labeled(Messages.getString("InfoLayer.lossy"), buf);
   }
 
   private void drawSeriesInMemoryState(

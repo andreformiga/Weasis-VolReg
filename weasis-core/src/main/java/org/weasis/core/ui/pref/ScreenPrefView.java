@@ -24,6 +24,7 @@ import java.awt.Stroke;
 import java.awt.Window;
 import java.awt.event.ItemEvent;
 import java.text.NumberFormat;
+import java.text.ParseException;
 import java.util.List;
 import java.util.Objects;
 import javax.swing.Box;
@@ -40,8 +41,8 @@ import org.weasis.core.api.gui.util.DecFormatter;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.gui.util.WinUtil;
 import org.weasis.core.api.image.util.Unit;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.ui.editor.image.dockable.MeasureTool;
-import org.weasis.core.util.StringUtil;
 
 public class ScreenPrefView extends AbstractItemDialogPage {
 
@@ -58,13 +59,10 @@ public class ScreenPrefView extends AbstractItemDialogPage {
       StringBuilder buf = new StringBuilder();
       buf.append(i + 1);
       buf.append(". ");
-      buf.append(Messages.getString("ScreenPrefView.monitor"));
-      buf.append(StringUtil.COLON_AND_SPACE);
-      buf.append(monitor.getMonitorID());
-      buf.append(".");
-      buf.append(mb.width);
-      buf.append("x"); // NON-NLS
-      buf.append(mb.height);
+      buf.append(
+          Bundles.labeled(
+              Messages.getString("ScreenPrefView.monitor"),
+              monitor.getMonitorID() + "." + mb.width + "x" + mb.height)); // NON-NLS
       final String title = buf.toString();
       defMonitorComboBox.addItem(title);
 
@@ -103,7 +101,7 @@ public class ScreenPrefView extends AbstractItemDialogPage {
         });
 
     final JLabel presetsLabel =
-        new JLabel(Messages.getString("ScreenPrefView.def_monitor") + StringUtil.COLON);
+        new JLabel(Bundles.field(Messages.getString("ScreenPrefView.def_monitor")));
     add(
         GuiUtils.getFlowLayoutPanel(
             FlowLayout.LEFT,
@@ -115,8 +113,25 @@ public class ScreenPrefView extends AbstractItemDialogPage {
     add(GuiUtils.boxYLastElement(LAST_FILLER_HEIGHT));
   }
 
+  /** The index of the screen the user chose, else of the main screen of the system. */
   public static int getDefaultMonitor() {
-    return GuiUtils.getUICore().getLocalPersistence().getIntProperty("default.monitor", 0);
+    return Monitor.indexOrMain(
+        GuiUtils.getUICore().getLocalPersistence().getIntProperty("default.monitor", -1));
+  }
+
+  /**
+   * The number typed in the field, committed first: a quick click on a button can fire before the
+   * field loses the focus and commits its text. Returns null when the text is not a number, which
+   * then shows the last valid value again.
+   */
+  static Number typedNumber(JFormattedTextField field) {
+    try {
+      field.commitEdit();
+    } catch (ParseException _) {
+      field.setValue(field.getValue());
+      return null;
+    }
+    return field.getValue() instanceof Number number ? number : null;
   }
 
   private static String buildMonitorLabel(String title, Monitor monitor) {
@@ -255,8 +270,7 @@ public class ScreenPrefView extends AbstractItemDialogPage {
       final JPanel inputPanel = new JPanel();
       jTextFieldLineWidth.setValue(0L);
       GuiUtils.setPreferredWidth(jTextFieldLineWidth, 100);
-      inputPanel.add(
-          new JLabel(Messages.getString("ScreenPrefView.enter_dist") + StringUtil.COLON));
+      inputPanel.add(new JLabel(Bundles.field(Messages.getString("ScreenPrefView.enter_dist"))));
       inputPanel.add(jComboBoxType);
       inputPanel.add(jTextFieldLineWidth);
       inputPanel.add(jComboBoxUnit);
@@ -270,8 +284,7 @@ public class ScreenPrefView extends AbstractItemDialogPage {
     }
 
     private void computeScaleFactor() {
-      Object object = jTextFieldLineWidth.getValue();
-      if (object instanceof Number number) {
+      if (typedNumber(jTextFieldLineWidth) instanceof Number number) {
         double val = number.doubleValue();
         if (val <= 0) {
           monitor.setRealScaleFactor(0.0);

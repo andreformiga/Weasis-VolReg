@@ -25,7 +25,6 @@ import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.File;
 import java.nio.file.Path;
-import java.text.MessageFormat;
 import java.util.*;
 import java.util.List;
 import javax.swing.*;
@@ -43,6 +42,7 @@ import org.weasis.core.api.gui.util.GuiExecutor;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.media.data.*;
 import org.weasis.core.api.media.data.IdentityMask;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.ui.docking.PluginTool;
@@ -51,6 +51,7 @@ import org.weasis.core.ui.editor.SeriesViewerListener;
 import org.weasis.core.ui.editor.image.ImageViewerPlugin;
 import org.weasis.core.ui.editor.image.SequenceHandler;
 import org.weasis.core.ui.editor.image.ViewCanvas;
+import org.weasis.core.ui.editor.image.ViewportPane;
 import org.weasis.core.ui.util.ArrayListComboBoxModel;
 import org.weasis.core.ui.util.DefaultAction;
 import org.weasis.core.ui.util.SearchableComboBox;
@@ -455,7 +456,7 @@ public class DicomExplorer extends PluginTool
     SeriesFilter.Mode mode = seriesFilter.getMode();
     modeButton.setIcon(modeIcon(mode));
     modeButton.setToolTipText(
-        MessageFormat.format(Messages.getString("DicomExplorer.filter_mode"), mode.getTitle()));
+        Bundles.message(Messages.getString("DicomExplorer.filter_mode"), mode.getTitle()));
     JRadioButtonMenuItem modeItem = modeItems.get(mode);
     if (modeItem != null) {
       modeItem.setSelected(true);
@@ -679,8 +680,7 @@ public class DicomExplorer extends PluginTool
       filterBar.setBorder(BorderFactory.createLineBorder(accent));
       filterStatusLabel.setForeground(accent);
       filterStatusLabel.setText(
-          MessageFormat.format(
-              Messages.getString("DicomExplorer.filter_status"), counts[0], counts[1]));
+          Bundles.message(Messages.getString("DicomExplorer.filter_status"), counts[0], counts[1]));
       filterStatusLabel.setVisible(true);
     } else {
       filterBar.setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
@@ -1374,8 +1374,9 @@ public class DicomExplorer extends PluginTool
   private MediaSeries<DicomImageElement> displaySeries(
       ViewCanvas<DicomImageElement> view, MediaSeriesGroup seriesGroup) {
     if (view != null && seriesGroup instanceof DicomSeries dicomSeries) {
-      view.setSeries(null);
-      view.setSeries(dicomSeries, null);
+      // A tile hands the series to its whole viewport
+      ViewportPane.assignSeries(view, null);
+      ViewportPane.assignSeries(view, dicomSeries);
       return dicomSeries;
     }
     return null;

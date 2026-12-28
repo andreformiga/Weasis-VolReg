@@ -81,6 +81,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.weasis.launcher.LookAndFeels.ReadableLookAndFeelInfo;
 import org.weasis.pref.ConfigData;
+import org.weasis.pref.OriginPolicy;
 
 /**
  * @author Richard S. Hall
@@ -159,8 +160,7 @@ public class WeasisLauncher {
                     mainFrame.getWindow(),
                     String.format(
                         "%s\n\n%s", // NON-NLS
-                        String.format(
-                            Messages.getString("WeasisLauncher.update_min"), appName, minVersion),
+                        Messages.format("WeasisLauncher.update_min", appName, minVersion),
                         Messages.getString("WeasisLauncher.continue_local")),
                     null,
                     JOptionPane.YES_NO_OPTION,
@@ -196,9 +196,7 @@ public class WeasisLauncher {
       // and auto-install/auto-start properties.
       loader.setFelix(serverProp, mFelix.getBundleContext(), modulesi18n);
       loader.writeLabel(
-          String.format(
-              Messages.getString("WeasisLauncher.starting"),
-              System.getProperty(ConfigData.P_WEASIS_NAME)));
+          Messages.format("WeasisLauncher.starting", System.getProperty(ConfigData.P_WEASIS_NAME)));
       mTracker =
           new ServiceTracker(
               mFelix.getBundleContext(), "org.apache.felix.service.command.CommandProcessor", null);
@@ -394,8 +392,8 @@ Starting OSGI Bundles...
               int response =
                   JOptionPane.showOptionDialog(
                       mainFrame.getWindow(),
-                      String.format(Messages.getString("WeasisLauncher.msg"), appName),
-                      String.format(Messages.getString("WeasisLauncher.first"), appName),
+                      Messages.format("WeasisLauncher.msg", appName),
+                      Messages.format("WeasisLauncher.first", appName),
                       JOptionPane.YES_NO_OPTION,
                       JOptionPane.WARNING_MESSAGE,
                       null,
@@ -442,8 +440,8 @@ Starting OSGI Bundles...
         final String releaseNotesUrl = serverProp.get("weasis.releasenotes"); // NON-NLS
         final StringBuilder message = new StringBuilder("<P>"); // NON-NLS
         message.append(
-            String.format(
-                Messages.getString("WeasisLauncher.change.version"),
+            Messages.format(
+                "WeasisLauncher.change.version",
                 System.getProperty(ConfigData.P_WEASIS_NAME),
                 versionOld,
                 versionNew));
@@ -688,12 +686,14 @@ Starting OSGI Bundles...
 
     Properties currentProps = new Properties();
     FileUtil.loadProperties(Path.of(prefDir.getPath(), ConfigData.APP_PROPERTY_FILE), currentProps);
+    removeKeys(currentProps, ConfigData::isFrameworkKey, "local preferences"); // NON-NLS
     currentProps
         .stringPropertyNames()
         .forEach(key -> serverProp.put("wp.init." + key, currentProps.getProperty(key))); // NON-NLS
 
     String remotePrefURL = configData.getProperty(ConfigData.P_WEASIS_PREFS_URL);
-    if (Utils.hasText(remotePrefURL)) {
+    if (Utils.hasText(remotePrefURL)
+        && OriginPolicy.get().allows(remotePrefURL, "preferences service")) { // NON-NLS
       String storeLocalSession = "weasis.pref.store.local.session";
       String defaultVal = configData.getProperty(storeLocalSession, null);
       if (defaultVal == null) {
@@ -703,6 +703,7 @@ Starting OSGI Bundles...
       try {
         remotePrefs = new RemotePrefService(remotePrefURL, serverProp, user, profileName);
         Properties remote = remotePrefs.readLauncherPref(null);
+        removeKeys(remote, ConfigData::isLauncherOwned, "remote preferences"); // NON-NLS
         currentProps.putAll(remote); // merge remote to local
         if (remote.size() < currentProps.size()) {
           // Force to have difference for saving preferences
@@ -921,7 +922,7 @@ Starting OSGI Bundles...
     }
     Path cacheDir = null;
     try {
-      if (isZipResource(resPath)) {
+      if (isZipResource(resPath) && OriginPolicy.get().allows(resPath, "resources")) { // NON-NLS
         cacheDir =
             Path.of(
                 dir
@@ -1088,6 +1089,17 @@ Starting OSGI Bundles...
     return false;
   }
 
+  /** Drops the preferences that belong to the launcher. */
+  static void removeKeys(
+      Properties props, java.util.function.Predicate<String> launcherOwned, String source) {
+    for (String key : props.stringPropertyNames()) {
+      if (launcherOwned.test(key)) {
+        props.remove(key);
+        LOGGER.warn("Ignore the {} key {}: it belongs to the launcher", source, key);
+      }
+    }
+  }
+
   private void loadI18nModules() {
     try {
       String cdbl = configData.getProperty(P_WEASIS_CODEBASE_LOCAL);
@@ -1095,10 +1107,12 @@ Starting OSGI Bundles...
       if (Utils.hasText(path)) {
         path +=
             path.endsWith("/") ? "buildNumber.properties" : "/buildNumber.properties"; // NON-NLS
-        WeasisLauncher.readProperties(new URI(path), modulesi18n);
+        if (OriginPolicy.get().allows(path, "translations")) { // NON-NLS
+          WeasisLauncher.readProperties(new URI(path), modulesi18n);
+        }
       } else if (cdbl == null) {
         String cdb = configData.getProperty(P_WEASIS_CODEBASE_URL, null);
-        if (Utils.hasText(cdb)) {
+        if (Utils.hasText(cdb) && OriginPolicy.get().allows(cdb, "translations")) { // NON-NLS
           path = cdb.substring(0, cdb.lastIndexOf('/')) + "/weasis-i18n"; // NON-NLS
           WeasisLauncher.readProperties(
               new URI(path + "/buildNumber.properties"), modulesi18n); // NON-NLS

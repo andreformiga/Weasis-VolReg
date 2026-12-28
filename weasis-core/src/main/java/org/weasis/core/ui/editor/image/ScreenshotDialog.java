@@ -44,12 +44,14 @@ import org.opencv.imgcodecs.Imgcodecs;
 import org.weasis.core.Messages;
 import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.GuiUtils;
+import org.weasis.core.api.gui.util.WinUtil;
 import org.weasis.core.api.image.OpManager;
 import org.weasis.core.api.image.SimpleOpManager;
 import org.weasis.core.api.image.ZoomOp;
 import org.weasis.core.api.media.data.ImageElement;
 import org.weasis.core.api.media.data.MaskingProfile;
 import org.weasis.core.api.service.WProperties;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.ui.editor.image.export.CaptureFileName;
 import org.weasis.core.ui.editor.image.export.CaptureScope;
 import org.weasis.core.ui.editor.image.export.FrameGrabber;
@@ -113,17 +115,13 @@ public class ScreenshotDialog<I extends ImageElement> extends JDialog {
       new JCheckBox(DICOM + StringUtil.SPACE + ActionW.IMAGE_SHUTTER.getTitle(), true);
   private final JCheckBox preservePixelCheckBox =
       new JCheckBox(
-          Messages.getString("preserve.16.bit")
-              + " ("
-              + String.format(Messages.getString("not.supported.with.s"), Format.JPEG.title)
-              + ")",
+          Bundles.format(Messages.getString("ScreenshotDialog.preserve_depth"), Format.JPEG.title),
           false);
 
   private final MaskingProfileSelector maskingProfile =
       MaskingProfileSelector.withDefault(MaskingProfile.DISPLAY_ID);
   private final DisplayProfileSelector displayProfile;
-  private final JLabel labelSize =
-      new JLabel(Messages.getString("size") + " (%)" + StringUtil.COLON);
+  private final JLabel labelSize = new JLabel(Bundles.field(Messages.getString("size") + " (%)"));
   private final JSpinner spinner = new JSpinner();
   private final JLabel labelSizePix = new JLabel();
   private transient Runnable deferredCapture;
@@ -177,11 +175,16 @@ public class ScreenshotDialog<I extends ImageElement> extends JDialog {
     boolean dicom = viewCanvas.getPanner() == null;
     scopeCombo.setSelectedItem(CaptureScope.VIEW);
     scopeCombo.addActionListener(_ -> updateScope());
-    JLabel scopeLabel = new JLabel(Messages.getString("capture.scope") + StringUtil.COLON);
+    JLabel scopeLabel = new JLabel(Bundles.field(Messages.getString("capture.scope")));
     scopeLabel.setLabelFor(scopeCombo);
     panel.add(
         GuiUtils.getFlowLayoutPanel(
-            FlowLayout.LEADING, 0, ITEM_SEPARATOR_SMALL, scopeLabel, scopeCombo));
+            FlowLayout.LEADING,
+            0,
+            ITEM_SEPARATOR_SMALL,
+            scopeLabel,
+            GuiUtils.boxHorizontalStrut(ITEM_SEPARATOR),
+            scopeCombo));
     if (isView2d()) {
       panel.add(
           GuiUtils.getFlowLayoutPanel(FlowLayout.LEADING, 0, ITEM_SEPARATOR_SMALL, viewRadio));
@@ -407,7 +410,8 @@ public class ScreenshotDialog<I extends ImageElement> extends JDialog {
       // Without an extension, the one of the chosen filter is appended below
       fileChooser.setSelectedFile(new File(CaptureFileName.of("screenshot"))); // NON-NLS
 
-      if (fileChooser.showSaveDialog(null) == SystemFileChooser.APPROVE_OPTION
+      if (fileChooser.showSaveDialog(WinUtil.getValidComponent(viewCanvas.getJComponent()))
+              == SystemFileChooser.APPROVE_OPTION
           && fileChooser.getSelectedFile() != null) {
         File file = fileChooser.getSelectedFile();
         filter = (FileNameExtensionFilter) fileChooser.getFileFilter();
@@ -458,12 +462,18 @@ public class ScreenshotDialog<I extends ImageElement> extends JDialog {
     if (DisplayProfile.supports(viewCanvas)) {
       dataPanel.add(
           GuiUtils.getHorizontalBoxLayoutPanel(
-              displayProfile.createLabel(), displayProfile, displayProfile.getEditButton()),
+              displayProfile.createLabel(),
+              GuiUtils.boxHorizontalStrut(ITEM_SEPARATOR),
+              displayProfile,
+              displayProfile.getEditButton()),
           GuiUtils.NEWLINE);
     }
     if (dicom) {
       dataPanel.add(
-          GuiUtils.getHorizontalBoxLayoutPanel(maskingProfile.createLabel(), maskingProfile),
+          GuiUtils.getHorizontalBoxLayoutPanel(
+              maskingProfile.createLabel(),
+              GuiUtils.boxHorizontalStrut(ITEM_SEPARATOR),
+              maskingProfile),
           GuiUtils.NEWLINE);
     }
     return dataPanel;

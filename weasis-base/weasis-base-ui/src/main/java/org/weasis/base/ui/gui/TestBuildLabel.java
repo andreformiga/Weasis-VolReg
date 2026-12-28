@@ -10,6 +10,7 @@
 package org.weasis.base.ui.gui;
 
 import org.weasis.base.ui.Messages;
+import org.weasis.core.api.util.Bundles;
 
 /** The label of a snapshot built for testing, set by the launcher options of the portable ZIP. */
 final class TestBuildLabel {
@@ -28,7 +29,7 @@ final class TestBuildLabel {
       return "";
     }
     return " — "
-        + String.format(
+        + Bundles.format(
             Messages.getString("WeasisWin.test.build"), number, date == null ? "" : date);
   }
 }

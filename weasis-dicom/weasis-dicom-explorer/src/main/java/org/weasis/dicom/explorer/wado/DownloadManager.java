@@ -42,6 +42,7 @@ import org.weasis.core.api.net.ClosableURLConnection;
 import org.weasis.core.api.net.NetworkUtil;
 import org.weasis.core.api.net.URIUtils;
 import org.weasis.core.api.net.URLParameters;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.GzipManager;
 import org.weasis.core.api.util.ThreadUtil;
 import org.weasis.core.ui.util.ColorLayerUI;
@@ -262,7 +263,7 @@ public class DownloadManager {
       GuiExecutor.execute(
           () -> {
             ColorLayerUI layer =
-                ColorLayerUI.createTransparentLayerUI(GuiUtils.getUICore().getBaseArea());
+                ColorLayerUI.createTransparentLayerUI(GuiUtils.getUICore().getActiveWindow());
             JOptionPane.showOptionDialog(
                 WinUtil.getValidComponent(ColorLayerUI.getContentPane(layer)),
                 StringUtil.getTruncatedString(message, 130, Suffix.THREE_PTS),
@@ -361,8 +362,6 @@ public class DownloadManager {
   }
 
   private static String getErrorMessage(URI uri) {
-    return Messages.getString("DownloadManager.error_load_xml")
-        + StringUtil.COLON_AND_SPACE
-        + uri.toString();
+    return Bundles.labeled(Messages.getString("DownloadManager.error_load_xml"), uri.toString());
   }
 }

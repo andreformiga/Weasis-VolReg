@@ -30,6 +30,8 @@ import org.weasis.core.api.gui.util.ActionW;
 import org.weasis.core.api.gui.util.ComboItemListener;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.gui.util.SliderChangeListener;
+import org.weasis.core.api.gui.util.WinUtil;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
 import org.weasis.core.ui.editor.image.ImageViewerEventManager;
@@ -94,24 +96,22 @@ public final class WindowPresetActions {
     panel.add(
         GuiUtils.getHorizontalBoxLayoutPanel(
             5,
-            new JLabel(Messages.getString("WindowPresetActions.name") + StringUtil.COLON),
+            new JLabel(Bundles.field(Messages.getString("WindowPresetActions.name"))),
             nameField));
     panel.add(GuiUtils.boxVerticalStrut(5));
     panel.add(
         GuiUtils.getHorizontalBoxLayoutPanel(
             5,
-            new JLabel(Messages.getString("WindowPresetActions.modality") + StringUtil.COLON),
+            new JLabel(Bundles.field(Messages.getString("WindowPresetActions.modality"))),
             modalityField));
     panel.add(GuiUtils.boxVerticalStrut(5));
     panel.add(
         GuiUtils.getHorizontalBoxLayoutPanel(
-            5,
-            new JLabel(Messages.getString("WindowPresetActions.key") + StringUtil.COLON),
-            keyCombo));
+            5, new JLabel(Bundles.field(Messages.getString("WindowPresetActions.key"))), keyCombo));
 
     int result =
         JOptionPane.showConfirmDialog(
-            parent,
+            WinUtil.getValidComponent(parent),
             panel,
             Messages.getString("WindowPresetActions.save"),
             JOptionPane.OK_CANCEL_OPTION,
@@ -137,7 +137,7 @@ public final class WindowPresetActions {
     WindowPresetRegistry registry = WindowPresetRegistry.getInstance();
     if (registry.find(preset.id()).isPresent()
         && JOptionPane.showConfirmDialog(
-                parent,
+                WinUtil.getValidComponent(parent),
                 Messages.getString("WindowPresetActions.exists"),
                 Messages.getString("WindowPresetActions.save"),
                 JOptionPane.YES_NO_OPTION)
@@ -149,7 +149,7 @@ public final class WindowPresetActions {
     } catch (IOException e) {
       LOGGER.error("Cannot save the window preset {}", preset.id(), e);
       JOptionPane.showMessageDialog(
-          parent,
+          WinUtil.getValidComponent(parent),
           Messages.getString("WindowPresetActions.error"),
           Messages.getString("WindowPresetActions.save"),
           JOptionPane.ERROR_MESSAGE);

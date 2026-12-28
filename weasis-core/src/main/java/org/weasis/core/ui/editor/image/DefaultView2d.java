@@ -88,6 +88,7 @@ import org.weasis.core.api.media.data.Series;
 import org.weasis.core.api.media.data.SeriesComparator;
 import org.weasis.core.api.media.data.TagW;
 import org.weasis.core.api.service.AuditLog;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.ui.docking.DockableTool;
 import org.weasis.core.ui.editor.image.SynchData.SyncState;
@@ -112,7 +113,6 @@ import org.weasis.core.ui.util.MouseEventDouble;
 import org.weasis.core.ui.util.TitleMenuItem;
 import org.weasis.core.util.LangUtil;
 import org.weasis.core.util.MathUtil;
-import org.weasis.core.util.StringUtil;
 import org.weasis.opencv.data.PlanarImage;
 import org.weasis.opencv.op.lut.ColorLut;
 import org.weasis.opencv.op.lut.colormap.ColorMap;
@@ -660,6 +660,8 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
 
     ViewCanvas<E> pane = container.getSelectedViewCanvas();
     if (pane == null || pane.getSeries() == null) return;
+    // A tiled viewport links to the other viewports automatically only
+    if (ViewportPane.isTile(pane)) return;
 
     // Find all candidate views: same orientation, different FrameOfReferenceUID
     List<ViewCanvas<E>> candidates =
@@ -668,6 +670,7 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
                 view ->
                     view != null
                         && view != pane
+                        && !ViewportPane.isTile(view)
                         && view.getSeries() != null
                         && eventManager.synchManager.hasSameOrientation(
                             view.getSeries(), pane.getSeries())
@@ -746,7 +749,8 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
   }
 
   private void setupManualSync(ViewCanvas<?> source, ViewCanvas<?> target) {
-    if (source == target) {
+    // No manual link from or to a tile: a tiled viewport links automatically only
+    if (source == target || ViewportPane.isTile(source) || ViewportPane.isTile(target)) {
       return;
     }
     ViewSynchData synchDataSource =
@@ -799,7 +803,7 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
     }
     popupMenu.add(
         new TitleMenuItem(
-            Messages.getString("DefaultView2d.select_series_to_sync") + StringUtil.COLON));
+            Bundles.field(Messages.getString("DefaultView2d.select_series_to_sync"))));
     popupMenu.addSeparator();
     for (ViewCanvas<E> entry : list) {
       // Label: series description + slice count
@@ -1107,11 +1111,26 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
         }
         actionsInView.put(ActionW.PREPROCESSING.cmd(), null);
 
+        // Where the user panned the image, kept through a scroll when the next image has the
+        // same geometry: a zoom type other than "current" fits the scale again and centers
+        Rectangle2D area = getViewModel().getModelArea();
+        Rectangle2D areaBefore = area == null ? null : area.getBounds2D(); // a copy
+        double panX = getViewModel().getModelOffsetX();
+        double panY = getViewModel().getModelOffsetY();
+        boolean hadImage = oldImage != null;
+
         updateCanvas(img, false);
 
         imageLayer.fireOpEvent(
             new ImageOpEvent(ImageOpEvent.OpEvent.IMAGE_CHANGE, series, img, null));
         resetZoom();
+        if (hadImage
+            && areaBefore != null
+            && areaBefore.equals(getViewModel().getModelArea())
+            && (MathUtil.isDifferent(panX, getViewModel().getModelOffsetX())
+                || MathUtil.isDifferent(panY, getViewModel().getModelOffsetY()))) {
+          setCenter(panX, panY);
+        }
 
         imageLayer.setImage(img, (OpManager) actionsInView.get(ActionW.PREPROCESSING.cmd()));
 
@@ -1283,6 +1302,8 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
         highlightedPosition.setLocation(point);
         Rectangle2D area = getViewModel().getModelArea();
         setCenter(area.getWidth() * 0.5 - point.getX(), area.getHeight() * 0.5 - point.getY());
+      } else if (PanPoint.State.RESET.equals(point.getState())) {
+        center();
       } else if (PanPoint.State.MOVE.equals(point.getState())) {
         moveOrigin(point.getX(), point.getY());
       } else if (PanPoint.State.DRAGSTART.equals(point.getState())) {
@@ -1513,6 +1534,16 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
     ViewSynchData selfSyncData =
         (ViewSynchData) this.getActionsInView().get(ActionW.SYNCH_LINK.cmd());
 
+    if (ViewportPane.isTile(this)) {
+      if (synch.getView() == this || ViewportPane.isSameViewportPane(synch.getView(), this)) {
+        // The pane scrolls: whatever links it to other panes, its tiles move together
+        showTileImage(synch.getSeriesIndex());
+      } else if (shouldAcceptSyncEvent(synch, issuerSyncData, selfSyncData)) {
+        followLinkedView(synch, issuerSyncData, selfSyncData);
+      }
+      return;
+    }
+
     if (synch.getView() != this && !shouldAcceptSyncEvent(synch, issuerSyncData, selfSyncData)) {
       return;
     }
@@ -1523,6 +1554,56 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
       return;
     }
     applyImagePreservingZoom(imgElement);
+  }
+
+  /**
+   * Answers, as a tile, the scroll of a view of another pane linked to this one. A view of another
+   * orientation draws its crosslines on every tile. A view of the same orientation moves the pane
+   * as a whole to its slice location: a tile never follows alone.
+   */
+  @SuppressWarnings("unchecked")
+  private void followLinkedView(SynchCineEvent synch, ViewSynchData issuer, ViewSynchData self) {
+    if (synch.getLocation() == null || series == null) {
+      return;
+    }
+    Boolean cutlines = (Boolean) actionsInView.get(ActionW.SYNCH_CROSSLINE.cmd());
+    boolean sameOrientation =
+        synch.getMedia() instanceof ImageElement
+            && eventManager.synchManager.hasSameOrientation(
+                series, (MediaSeries<E>) synch.getView().getSeries());
+    if (Boolean.TRUE.equals(cutlines) && !sameOrientation) {
+      if (LangUtil.nullToTrue((Boolean) actionsInView.get(LayerType.CROSSLINES.name()))) {
+        computeCrosslines(synch.getLocation().doubleValue());
+      }
+      return;
+    }
+    ViewportPane<?> pane = ViewportPane.getOwner(this);
+    if (pane != null && sameOrientation) {
+      pane.scrollTilesToLocation(
+          synch, applyManualSyncOffset(synch.getLocation().doubleValue(), issuer, self));
+    }
+  }
+
+  /**
+   * Shows the image of a tile for a scroll position of its pane: the image at the offset of the
+   * tile from that position, in the series as the tile filters and sorts it. A tile past the end of
+   * the series is emptied, so that it never keeps an image the position no longer covers.
+   */
+  @SuppressWarnings("unchecked")
+  private void showTileImage(int scrollIndex) {
+    if (series == null) {
+      return;
+    }
+    E img =
+        series.getMedia(
+            scrollIndex + tileOffset,
+            (Filter<E>) actionsInView.get(ActionW.FILTERED_SERIES.cmd()),
+            getCurrentSortComparator());
+    if (img != null) {
+      applyImagePreservingZoom(img);
+    } else if (getImage() != null) {
+      setImage(null);
+    }
   }
 
   /**
@@ -1697,33 +1778,58 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
     }
   }
 
-  private void propertyChange(final SynchEvent synch) {
-    // Retrieve synchronization data from both originating and current view
-    // synch.getView() may be null for broadcast events (e.g., zoom toolbar actions)
-    SynchData issuerSyncData =
-        synch.getView() != null
-            ? (SynchData) synch.getView().getActionsInView().get(ActionW.SYNCH_LINK.cmd())
-            : null;
-    SynchData synchData = (SynchData) this.getActionsInView().get(ActionW.SYNCH_LINK.cmd());
+  /** The synchronization data of the issuing view, null for a broadcast event without view. */
+  private static SynchData getIssuerSynchData(SynchEvent synch) {
+    return synch.getView() == null
+        ? null
+        : (SynchData) synch.getView().getActionsInView().get(ActionW.SYNCH_LINK.cmd());
+  }
 
+  /** Whether the view issuing the event is this view or is linked to it, whatever the action. */
+  private boolean isLinkedToIssuer(SynchEvent synch) {
+    if (synch.getView() == this) {
+      return true;
+    }
+    SynchData issuerSyncData = getIssuerSynchData(synch);
+    SynchData synchData = (SynchData) actionsInView.get(ActionW.SYNCH_LINK.cmd());
     // Block synchronization if either view has sync disabled
-    if (synch.getView() != this) {
-      if (synchData != null && !synchData.isSynchActivated()) {
-        return;
-      }
-      if (issuerSyncData != null && !issuerSyncData.isSynchActivated()) {
-        return;
-      }
-      // TILE synchronization is scoped to a single viewport: block events crossing pane
-      // boundaries when either side is in TILE mode (broadcast events with no view still apply)
-      boolean tileInvolved =
-          (issuerSyncData != null && issuerSyncData.getMode() == SynchData.Mode.TILE)
-              || (synchData != null && synchData.getMode() == SynchData.Mode.TILE);
-      if (tileInvolved
-          && synch.getView() != null
-          && !ViewportPane.isSameViewportPane(synch.getView(), this)) {
-        return;
-      }
+    if ((synchData != null && !synchData.isSynchActivated())
+        || (issuerSyncData != null && !issuerSyncData.isSynchActivated())) {
+      return false;
+    }
+    // TILE synchronization is scoped to a single viewport: block events crossing pane
+    // boundaries when either side is in TILE mode (broadcast events with no view still apply)
+    boolean tileInvolved =
+        (issuerSyncData != null && issuerSyncData.getMode() == SynchData.Mode.TILE)
+            || (synchData != null && synchData.getMode() == SynchData.Mode.TILE);
+    return !tileInvolved
+        || synch.getView() == null
+        || ViewportPane.isSameViewportPane(synch.getView(), this);
+  }
+
+  /**
+   * Whether this view applies an action of a synchronization event. The issuing view always does.
+   * Another view does when it is linked to the issuing view and both have the action enabled in
+   * their sync options.
+   *
+   * @param synch the event
+   * @param command the command of the action
+   * @return true when the action applies to this view
+   */
+  protected boolean acceptsSynchAction(SynchEvent synch, String command) {
+    if (synch.getView() == this) {
+      return true;
+    }
+    SynchData issuerSyncData = getIssuerSynchData(synch);
+    SynchData synchData = (SynchData) actionsInView.get(ActionW.SYNCH_LINK.cmd());
+    return isLinkedToIssuer(synch)
+        && (synchData == null || synchData.isActionEnable(command))
+        && (issuerSyncData == null || issuerSyncData.isActionEnable(command));
+  }
+
+  private void propertyChange(final SynchEvent synch) {
+    if (!isLinkedToIssuer(synch)) {
+      return;
     }
 
     OpManager manager = imageLayer.getDisplayOpManager();
@@ -1737,9 +1843,7 @@ public abstract class DefaultView2d<E extends ImageElement> extends GraphicsPane
       // keeps each action's sync group restricted to the views that opted into that action
       // (directly or through the "apply to all views" menu), instead of leaking to every view
       // sharing the same FrameOfReferenceUID.
-      if (this != synch.getView()
-          && ((synchData != null && !synchData.isActionEnable(command))
-              || (issuerSyncData != null && !issuerSyncData.isActionEnable(command)))) {
+      if (!acceptsSynchAction(synch, command)) {
         continue;
       }
       // Apply the synchronized action based on its type

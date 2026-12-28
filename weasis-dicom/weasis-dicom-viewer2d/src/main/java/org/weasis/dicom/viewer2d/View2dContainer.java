@@ -14,8 +14,11 @@ import java.awt.event.ComponentEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import javax.swing.Action;
 import javax.swing.Icon;
 import javax.swing.JComponent;
@@ -32,6 +35,7 @@ import org.weasis.core.api.explorer.DataExplorerView;
 import org.weasis.core.api.explorer.ObservableEvent;
 import org.weasis.core.api.explorer.model.DataExplorerModel;
 import org.weasis.core.api.gui.Insertable.Type;
+import org.weasis.core.api.gui.InsertableFactory;
 import org.weasis.core.api.gui.InsertableUtil;
 import org.weasis.core.api.gui.layout.MigLayoutModel;
 import org.weasis.core.api.gui.util.ActionW;
@@ -42,7 +46,6 @@ import org.weasis.core.api.gui.util.Filter;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.gui.util.ShortcutManager;
 import org.weasis.core.api.gui.util.SliderChangeListener;
-import org.weasis.core.api.gui.util.ToggleButtonListener;
 import org.weasis.core.api.media.data.MediaSeries;
 import org.weasis.core.api.media.data.MediaSeriesGroup;
 import org.weasis.core.api.media.data.Series;
@@ -54,6 +57,7 @@ import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
 import org.weasis.core.api.util.ResourceUtil.OtherIcon;
 import org.weasis.core.ui.docking.DockableTool;
+import org.weasis.core.ui.docking.ExtToolFactory;
 import org.weasis.core.ui.docking.PluginTool;
 import org.weasis.core.ui.editor.SeriesViewerEvent;
 import org.weasis.core.ui.editor.SeriesViewerEvent.EVENT;
@@ -71,6 +75,7 @@ import org.weasis.core.ui.editor.image.RotationToolBar;
 import org.weasis.core.ui.editor.image.SynchView;
 import org.weasis.core.ui.editor.image.ViewCanvas;
 import org.weasis.core.ui.editor.image.ViewerToolBar;
+import org.weasis.core.ui.editor.image.ViewportPane;
 import org.weasis.core.ui.editor.image.ZoomToolBar;
 import org.weasis.core.ui.editor.image.dockable.MeasureTool;
 import org.weasis.core.ui.editor.image.dockable.MiniTool;
@@ -81,7 +86,6 @@ import org.weasis.core.ui.util.DefaultAction;
 import org.weasis.core.ui.util.PrintDialog;
 import org.weasis.core.ui.util.SegRegionTool;
 import org.weasis.core.ui.util.Toolbar;
-import org.weasis.core.util.LangUtil;
 import org.weasis.dicom.codec.DicomImageElement;
 import org.weasis.dicom.codec.DicomSeries;
 import org.weasis.dicom.codec.DicomSpecialElement;
@@ -100,6 +104,7 @@ import org.weasis.dicom.explorer.main.DicomExplorer;
 import org.weasis.dicom.explorer.print.DicomPrintDialog;
 import org.weasis.dicom.viewer2d.dockable.DisplayTool;
 import org.weasis.dicom.viewer2d.dockable.ImageTool;
+import org.weasis.dicom.viewer2d.dockable.SegmentationTool;
 import org.weasis.dicom.viewer2d.fusion.FusionController;
 import org.weasis.dicom.viewer2d.mip.MipMenu;
 import org.weasis.dicom.viewer2d.mpr.MprToolBar;
@@ -503,8 +508,14 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
 
           if (SeriesEvent.Action.ADD_IMAGE.equals(action2)) {
             if (source instanceof DicomSeries series) {
+              // The tiles of a viewport keep their images and fill up as a whole
+              for (ViewportPane<DicomImageElement> pane : getViewportPanes()) {
+                if (pane.isTiled() && pane.getSelectedCanvas().getSeries() == series) {
+                  pane.realignTiles();
+                }
+              }
               ViewCanvas<DicomImageElement> view2DPane = eventManager.getSelectedViewPane();
-              if (view2DPane != null) {
+              if (view2DPane != null && !ViewportPane.isTile(view2DPane)) {
                 DicomImageElement img = view2DPane.getImage();
                 if (img != null && view2DPane.getSeries() == series) {
                   eventManager
@@ -533,14 +544,15 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
             }
           } else if (SeriesEvent.Action.UPDATE_IMAGE.equals(action2)) {
             if (source instanceof DicomImageElement dcm) {
-              for (ViewCanvas<DicomImageElement> v : cellManager) {
+              for (ViewCanvas<DicomImageElement> v : getAllCanvasesIncludingPanes()) {
                 if (dcm == v.getImage()) {
                   // Force to repaint the same image
                   if (v.getImageLayer().getDisplayImage() == null) {
                     v.setActionsInView(ActionW.PROGRESSION.cmd(), param);
                     // Set image to null for getting correct W/L values
                     v.getImageLayer().setImage(null, null);
-                    v.setSeries(v.getSeries());
+                    // Keep the image: without it a stack would jump back to its first image
+                    v.setSeries(v.getSeries(), dcm);
                   } else {
                     v.propertyChange(
                         new PropertyChangeEvent(dcm, ActionW.PROGRESSION.cmd(), null, param));
@@ -550,7 +562,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
             }
           } else if (SeriesEvent.Action.PRELOADING.equals(action2)
               && source instanceof DicomSeries dcm) {
-            for (ViewCanvas<DicomImageElement> v : cellManager) {
+            for (ViewCanvas<DicomImageElement> v : getAllCanvasesIncludingPanes()) {
               if (dcm == v.getSeries()) {
                 v.getJComponent().repaint(v.getInfoLayer().getPreloadingProgressBound());
               }
@@ -559,7 +571,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
         } else if (ObservableEvent.BasicAction.UPDATE.equals(action)
             && SeriesEvent.Action.UPDATE.equals(action2)) {
           if (source instanceof KOSpecialElement) {
-            setKOSpecialElement((KOSpecialElement) source, null, false, param.equals("updateAll"));
+            setKOSpecialElement((KOSpecialElement) source, null, false);
           } else if (source instanceof DicomSeries dcm) {
             ViewCanvas<DicomImageElement> view = getSelectedViewCanvas();
             if (view != null && view.getSeries() == dcm) {
@@ -584,7 +596,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
         }
       } else if (ObservableEvent.BasicAction.REPLACE.equals(action)) {
         if (newVal instanceof Series series) {
-          for (ViewCanvas<DicomImageElement> v : cellManager) {
+          for (ViewCanvas<DicomImageElement> v : getAllCanvasesIncludingPanes()) {
             MediaSeries<DicomImageElement> s = v.getSeries();
             if (series.equals(s)) {
               /*
@@ -616,7 +628,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
         }
 
         if (specialElement instanceof PRSpecialElement prSpecialElement) {
-          for (ViewCanvas<DicomImageElement> view : cellManager) {
+          for (ViewCanvas<DicomImageElement> view : getAllCanvasesIncludingPanes()) {
             if (view instanceof View2d view2d
                 && PresentationStateReader.isImageApplicable(prSpecialElement, view.getImage())) {
               view2d.updatePR();
@@ -624,7 +636,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           }
         } else if (specialElement instanceof SpecialElementRegion region) {
           ViewCanvas<DicomImageElement> pane = getSelectedViewCanvas();
-          for (ViewCanvas<DicomImageElement> view : cellManager) {
+          for (ViewCanvas<DicomImageElement> view : getAllCanvasesIncludingPanes()) {
             if (view instanceof View2d view2d) {
               // Also refresh views with a pending build: when it ends without producing a volume
               // the region may no longer match the image, and the loading message would stay.
@@ -643,7 +655,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           }
         } else if (specialElement instanceof KOSpecialElement koSpecialElement) {
           // Update if necessary all the views with the KOSpecialElement
-          setKOSpecialElement(koSpecialElement, null, false, true);
+          setKOSpecialElement(koSpecialElement, null, false);
         } else if (specialElement instanceof SpecialElementOverlay) {
           refreshOverlays();
         }
@@ -651,7 +663,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
           && newVal instanceof KOSpecialElement koSpecialElement) {
         // Match using UID of the plugin window and the source event
         if (this.getDockableUID().equals(evt.getSource())) {
-          setKOSpecialElement(koSpecialElement, true, true, false);
+          setKOSpecialElement(koSpecialElement, true, true);
         }
       } else if (ObservableEvent.BasicAction.SELECT.equals(action)
           && newVal instanceof PRSpecialElement pr) {
@@ -706,93 +718,56 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
   }
 
   private void setKOSpecialElement(
-      KOSpecialElement updatedKOSelection,
-      Boolean enableFilter,
-      boolean forceUpdate,
-      boolean updateAll) {
+      KOSpecialElement updatedKOSelection, Boolean enableFilter, boolean forceUpdate) {
 
     var selectedView = getSelectedViewCanvas();
-    var viewport = getSelectedViewportPane();
 
-    if (updatedKOSelection != null && selectedView instanceof View2d view2d) {
-      if (viewport != null && viewport.isTiled()) {
-        boolean koRemoved =
-            selectedView.getSeries() != null
-                && !DicomModel.getKoSpecialElements(selectedView.getSeries())
-                    .contains(updatedKOSelection);
-        if (koRemoved) {
-          // The KO element has been deleted from the model: clear the stale reference and the
-          // filter on every canvas of the tiled pane, then refresh the tiles
-          for (ViewCanvas<DicomImageElement> view : viewport.getAllViewCanvases()) {
-            if (view instanceof View2d v) {
-              KOManager.updateKOFilter(view, null, false, -1, false);
-              v.updateKOButtonVisibleState();
-            }
-          }
-          selectedView
-              .getEventManager()
-              .getAction(ActionW.KO_FILTER)
-              .ifPresent(a -> a.setSelected(false));
-          EventManager.getInstance().updateKeyObjectComponentsListener(selectedView);
-          return;
+    if (updatedKOSelection != null && selectedView instanceof View2d) {
+      // The tiles of a viewport share the KO selection and its filter: each tiled viewport is
+      // updated as a whole, whether it holds the selected view or not
+      Set<ViewCanvas<DicomImageElement>> tiles = Collections.newSetFromMap(new IdentityHashMap<>());
+      for (ViewportPane<DicomImageElement> pane : getViewportPanes()) {
+        if (!pane.isTiled()) {
+          continue;
         }
-
-        selectedView
-            .getEventManager()
-            .getAction(ActionW.KO_SELECTION)
-            .ifPresent(l -> l.setSelectedItem(updatedKOSelection));
-
-        if (forceUpdate || enableFilter != null) {
-          ToggleButtonListener koFilterAction =
-              selectedView.getEventManager().getAction(ActionW.KO_FILTER).orElse(null);
-          if (koFilterAction != null) {
-            if (enableFilter == null) {
-              enableFilter =
-                  LangUtil.nullToFalse(
-                      (Boolean) selectedView.getActionValue(ActionW.KO_FILTER.cmd()));
-            }
-            koFilterAction.setSelected(enableFilter);
-          }
-        }
-
-        boolean koFilterActive =
-            LangUtil.nullToFalse((Boolean) selectedView.getActionValue(ActionW.KO_FILTER.cmd()));
-        if (updateAll && koFilterActive) {
-          // Scoped to the tiled viewport: its canvases share one series and are isolated from
-          // cross-view synchronization
-          for (ViewCanvas<DicomImageElement> view : viewport.getAllViewCanvases()) {
-            if (view instanceof View2d v) {
-              updateKoView(updatedKOSelection, enableFilter, forceUpdate, view);
-              v.updateKOButtonVisibleState();
-            }
-          }
+        tiles.addAll(pane.getAllViewCanvases());
+        if (forceUpdate) {
+          KOManager.updateKOFilter(pane, updatedKOSelection, enableFilter);
+        } else if (updatedKOSelection
+            == pane.getSelectedCanvas().getActionValue(ActionW.KO_SELECTION.cmd())) {
+          KOManager.updateKOFilter(pane, null, enableFilter);
         } else {
-          view2d.updateKOButtonVisibleState();
+          for (ViewCanvas<DicomImageElement> tile : pane.getAllViewCanvases()) {
+            if (tile instanceof View2d view2d) {
+              view2d.updateKOButtonVisibleState();
+            }
+          }
+        }
+      }
+
+      /*
+       * Set the selected view at the end of the list to trigger the synchronization of the SCROLL_SERIES
+       * action at the end of the process
+       */
+      List<ViewCanvas<DicomImageElement>> viewList = getImagePanels(true);
+
+      for (ViewCanvas<DicomImageElement> view : viewList) {
+
+        if (tiles.contains(view)
+            || !(view.getSeries() instanceof DicomSeries dicomSeries)
+            || !(view instanceof View2d)) {
+          continue;
+        }
+        updateKoView(updatedKOSelection, enableFilter, forceUpdate, view);
+
+        String seriesInstanceUID =
+            TagD.getTagValue(dicomSeries, Tag.SeriesInstanceUID, String.class);
+
+        if (!updatedKOSelection.containsSeriesInstanceUIDReference(seriesInstanceUID)) {
+          continue;
         }
 
-      } else {
-        /*
-         * Set the selected view at the end of the list to trigger the synchronization of the SCROLL_SERIES
-         * action at the end of the process
-         */
-        List<ViewCanvas<DicomImageElement>> viewList = getImagePanels(true);
-
-        for (ViewCanvas<DicomImageElement> view : viewList) {
-
-          if (!(view.getSeries() instanceof DicomSeries dicomSeries) || !(view instanceof View2d)) {
-            continue;
-          }
-          updateKoView(updatedKOSelection, enableFilter, forceUpdate, view);
-
-          String seriesInstanceUID =
-              TagD.getTagValue(dicomSeries, Tag.SeriesInstanceUID, String.class);
-
-          if (!updatedKOSelection.containsSeriesInstanceUIDReference(seriesInstanceUID)) {
-            continue;
-          }
-
-          ((View2d) view).updateKOButtonVisibleState();
-        }
+        ((View2d) view).updateKOButtonVisibleState();
       }
 
       EventManager.getInstance().updateKeyObjectComponentsListener(selectedView);
@@ -805,7 +780,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
       boolean forceUpdate,
       ViewCanvas<DicomImageElement> view) {
     if (forceUpdate || updatedKOSelection == view.getActionValue(ActionW.KO_SELECTION.cmd())) {
-      KOManager.updateKOFilter(view, forceUpdate ? updatedKOSelection : null, enableFilter, -1);
+      KOManager.updateKOFilter(view, forceUpdate ? updatedKOSelection : null, enableFilter);
     }
   }
 
@@ -917,15 +892,50 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
     }
   }
 
-  private static void showSegment(SegRegion<?> region) {
-    for (DockableTool tool : UI.tools) {
-      if (tool instanceof SegRegionTool segTool) {
-        segTool.updateVisibleNode();
-        segTool.show(region);
-        return;
+  private void showSegment(SegRegion<?> region) {
+    ViewCanvas<DicomImageElement> view = getSelectedViewCanvas();
+    if (view != null) {
+      // The segmentation tool is a dynamic tool: create it for the series just opened
+      UI.updateDynamicTools(view.getSeries());
+    }
+    SegRegionTool segTool = findSegRegionTool();
+    if (segTool == null) {
+      LOGGER.warn("No segmentation tool to show the segment {}", region.getLabel());
+      return;
+    }
+    if (segTool instanceof SegmentationTool tool) {
+      // The tree is otherwise filled only on the next view selection event
+      tool.initTreeValues(view);
+    }
+    segTool.updateVisibleNode();
+    segTool.show(region);
+  }
+
+  /**
+   * Finds the tool that can locate a segment. The 2D segmentation tool comes from a dynamic tool
+   * factory ({@link ExtToolFactory}), so it is not in the static tools of the viewer.
+   */
+  private static SegRegionTool findSegRegionTool() {
+    SegRegionTool found = null;
+    for (InsertableFactory factory : UI.dynamicTools) {
+      if (factory instanceof ExtToolFactory<?> extFactory
+          && extFactory.getToolPane() instanceof SegRegionTool segTool) {
+        if (segTool instanceof SegmentationTool) {
+          return segTool;
+        }
+        if (found == null) {
+          found = segTool;
+        }
       }
     }
-    LOGGER.warn("No segmentation tool to show the segment {}", region.getLabel());
+    if (found == null) {
+      for (DockableTool tool : UI.tools) {
+        if (tool instanceof SegRegionTool segTool) {
+          return segTool;
+        }
+      }
+    }
+    return found;
   }
 
   private static boolean hasOverlay(Series<?> series) {
@@ -940,7 +950,7 @@ public class View2dContainer extends DicomViewerPlugin implements PropertyChange
 
   /** Rebuilds the SR overlays of every view of this container. */
   private void refreshOverlays() {
-    for (ViewCanvas<DicomImageElement> view : cellManager) {
+    for (ViewCanvas<DicomImageElement> view : getAllCanvasesIncludingPanes()) {
       if (view instanceof View2d view2d) {
         view2d.updateOverlays();
       }

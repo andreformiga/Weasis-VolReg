@@ -44,6 +44,7 @@ import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.service.BundlePreferences;
 import org.weasis.core.api.service.SecretStore;
 import org.weasis.core.api.service.WProperties;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.EntryIds;
 import org.weasis.core.api.util.JsonExtends;
 import org.weasis.core.api.util.JsonUtil;
@@ -229,9 +230,26 @@ public abstract class AbstractDicomNode implements LayeredEntries.Entry {
     this.description = description;
   }
 
+  /**
+   * The name shown to the user: the description, translated for the calling nodes provided with
+   * Weasis. The description itself is never translated because it can identify the node in the
+   * preferences.
+   */
+  public String getDisplayName() {
+    if (type == Type.DICOM_CALLING) {
+      if ("Default".equals(description)) { // NON-NLS
+        return Messages.getString("AbstractDicomNode.default");
+      }
+      if ("Default Query/Retrieve".equals(description)) { // NON-NLS
+        return Messages.getString("AbstractDicomNode.default_qr");
+      }
+    }
+    return description;
+  }
+
   @Override
   public String toString() {
-    return description;
+    return getDisplayName();
   }
 
   public TransferSyntax getTsuid() {
@@ -243,7 +261,7 @@ public abstract class AbstractDicomNode implements LayeredEntries.Entry {
   }
 
   public String getToolTips() {
-    return description;
+    return getDisplayName();
   }
 
   public Type getType() {
@@ -771,7 +789,7 @@ public abstract class AbstractDicomNode implements LayeredEntries.Entry {
         int response =
             JOptionPane.showConfirmDialog(
                 comboBox,
-                String.format(Messages.getString("AbstractDicomNode.delete_msg"), node),
+                Bundles.format(Messages.getString("AbstractDicomNode.delete_msg"), node),
                 Type.DICOM.toString(),
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE);

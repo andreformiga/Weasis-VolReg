@@ -58,6 +58,7 @@ import org.weasis.core.api.media.data.TagReadable;
 import org.weasis.core.api.media.data.TagUtil;
 import org.weasis.core.api.media.data.TagView;
 import org.weasis.core.api.media.data.TagW;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
@@ -117,7 +118,7 @@ public class DicomFieldsView extends JTabbedPane implements SeriesViewerListener
           // Get tooltip for the row
           Object value = getValueAt(row, column);
           if (value != null && comp instanceof JComponent jComponent) {
-            jComponent.setToolTipText(getColumnName(column) + StringUtil.COLON_AND_SPACE + value);
+            jComponent.setToolTipText(Bundles.labeled(getColumnName(column), value));
           }
           return comp;
         }
@@ -135,7 +136,6 @@ public class DicomFieldsView extends JTabbedPane implements SeriesViewerListener
     panel.add(tagSearchDocumentPanel, BorderLayout.NORTH);
     panel.add(limitedPane, BorderLayout.CENTER);
     jTextPaneLimited.setBorder(new EmptyBorder(5, 5, 5, 5));
-    jTextPaneLimited.setContentType("text/html");
     jTextPaneLimited.setEditable(false);
     applyFormatting(jTextPaneLimited.getStyledDocument());
     DefaultCaret caret = (DefaultCaret) jTextPaneLimited.getCaret();
@@ -215,7 +215,8 @@ public class DicomFieldsView extends JTabbedPane implements SeriesViewerListener
 
   private static void applyFormatting(StyledDocument doc) {
     Color color = FlatUIUtils.getUIColor("TextArea.foreground", Color.DARK_GRAY);
-    int fontSize = 11; // Scaling is applied automatically to this value
+    // Theme fonts are already scaled and follow the font size preference
+    int fontSize = FontItem.DEFAULT.getFont().getSize();
     Style defaultStyle = doc.getStyle(StyleContext.DEFAULT_STYLE);
     Style bold = doc.addStyle("normal", defaultStyle); // NON-NLS
     StyleConstants.setFontSize(bold, fontSize);
@@ -225,7 +226,7 @@ public class DicomFieldsView extends JTabbedPane implements SeriesViewerListener
     StyleConstants.setBold(bold, true);
 
     bold = doc.addStyle("h3", bold); // NON-NLS
-    StyleConstants.setFontSize(bold, fontSize + 4);
+    StyleConstants.setFontSize(bold, FontItem.H3.getFont().getSize());
   }
 
   private void displayAllDicomInfo(MediaSeries<?> series, MediaElement media) {
@@ -444,11 +445,10 @@ public class DicomFieldsView extends JTabbedPane implements SeriesViewerListener
                     mask == null ? val : mask.apply(tag, val), tag.addGMTOffset(null, series));
         try {
           doc.insertString(
-              doc.getLength(), tag.getDisplayedName(), doc.getStyle("normal")); // NON-NLS
-          doc.insertString(
               doc.getLength(),
-              StringUtil.COLON_AND_SPACE + text + "\n",
-              doc.getStyle("bold")); // NON-NLS
+              tag.getDisplayedName() + Bundles.separator(),
+              doc.getStyle("normal")); // NON-NLS
+          doc.insertString(doc.getLength(), text + "\n", doc.getStyle("bold")); // NON-NLS
         } catch (BadLocationException e) {
           LOGGER.error("Writing text issue", e);
         }

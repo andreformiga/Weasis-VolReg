@@ -29,10 +29,10 @@ import org.weasis.core.api.gui.util.DecFormatter;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.gui.util.JSliderW;
 import org.weasis.core.api.gui.util.SliderChangeListener;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
-import org.weasis.core.util.StringUtil;
 import org.weasis.dicom.viewer3d.Messages;
 
 /** Edits the lighting of one view: the shininess and the cinematic lighting parameters. */
@@ -78,7 +78,9 @@ public class ShadingPrefDialog extends JDialog {
     this.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
     this.setIconImage(ResourceUtil.getIcon(ActionIcon.VOLUME).getImage());
     init();
-    GuiUtils.setPreferredWidth(this, 550);
+    // Sized on the content pane: the dialog has no insets yet, so its own size would leave out the
+    // title bar and cut the bottom of the content.
+    GuiUtils.setPreferredWidth(getContentPane(), 550);
     pack();
   }
 
@@ -118,7 +120,7 @@ public class ShadingPrefDialog extends JDialog {
     cinematicPanel.add(GuiUtils.boxVerticalStrut(Insertable.BLOCK_SEPARATOR));
     cinematicPanel.add(
         GuiUtils.getFlowLayoutPanel(
-            new JLabel(Messages.getString("environment") + StringUtil.COLON), environmentCombo));
+            new JLabel(Bundles.field(Messages.getString("environment"))), environmentCombo));
     cinematicPanel.add(createSlider(environmentStrengthParam()));
     contentPane.add(GuiUtils.boxVerticalStrut(Insertable.BLOCK_SEPARATOR));
     contentPane.add(cinematicPanel);
@@ -247,7 +249,7 @@ public class ShadingPrefDialog extends JDialog {
   }
 
   private static String title(Param param, float value) {
-    return param.title() + StringUtil.COLON_AND_SPACE + param.formatter().apply(value);
+    return Bundles.labeled(param.title(), param.formatter().apply(value));
   }
 
   // Moves every control to the given value, then applies them all in one repaint.

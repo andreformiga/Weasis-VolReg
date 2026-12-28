@@ -97,14 +97,13 @@ import org.weasis.core.ui.editor.image.ViewCanvas;
 import org.weasis.core.ui.editor.image.ViewSynchData;
 import org.weasis.core.ui.editor.image.ViewerPlugin;
 import org.weasis.core.ui.editor.image.ViewerToolBar;
+import org.weasis.core.ui.editor.image.ViewportPane;
 import org.weasis.core.ui.editor.image.ZoomToolBar;
 import org.weasis.core.ui.editor.image.lut.ColorMapRadioMenu;
 import org.weasis.core.ui.launcher.Launcher;
 import org.weasis.core.ui.model.utils.bean.PanPoint;
 import org.weasis.core.util.LangUtil;
 import org.weasis.dicom.codec.DicomImageElement;
-import org.weasis.dicom.codec.DicomSeries;
-import org.weasis.dicom.codec.KOSpecialElement;
 import org.weasis.dicom.codec.PRSpecialElement;
 import org.weasis.dicom.codec.PresentationStateReader;
 import org.weasis.dicom.codec.SortSeriesStack;
@@ -130,6 +129,7 @@ import org.weasis.dicom.viewer2d.mpr.MprContainer;
 import org.weasis.dicom.viewer2d.mpr.MprController;
 import org.weasis.dicom.viewer2d.mpr.MprView;
 import org.weasis.dicom.viewer2d.mpr.Volume;
+import org.weasis.opencv.data.PlanarImage;
 import org.weasis.opencv.op.ImageConversion;
 import org.weasis.opencv.op.lut.ByteLut;
 import org.weasis.opencv.op.lut.ColorLut;
@@ -370,11 +370,30 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
         Optional<ComboItemListener<MigLayoutModel>> layoutAction = getAction(ActionW.LAYOUT);
         Optional<ComboItemListener<SynchView>> synchAction = getAction(ActionW.SYNCH);
 
+        // A tiled viewport stands toward the other viewports at the slice of its selected tile
+        DicomImageElement located = image;
+        // The image the selected view is going to show, null for a tile past the end of the series
+        DicomImageElement viewImage = image;
+        if (image != null && series != null && ViewportPane.isTile(view2d)) {
+          DicomImageElement anchor =
+              series.getMedia(
+                  model.getValue() - 1 + view2d.getTileOffset(),
+                  (Filter<DicomImageElement>) view2d.getActionValue(ActionW.FILTERED_SERIES.cmd()),
+                  view2d.getCurrentSortComparator());
+          viewImage = anchor;
+          if (anchor != null) {
+            located = anchor;
+            if (!anchor.isImageAvailable()) {
+              anchor.getImage();
+            }
+          }
+        }
+
         if (image != null && layoutAction.isPresent() && synchAction.isPresent()) {
 
           SynchView synchview = (SynchView) synchAction.get().getSelectedItem();
           if (synchview.getSynchData().isActionEnable(ActionW.SCROLL_SERIES.cmd())) {
-            Double val = (Double) image.getTagValue(TagW.SlicePosition);
+            Double val = (Double) located.getTagValue(TagW.SlicePosition);
             if (val != null) {
               mediaEvent.setLocation(val);
             }
@@ -385,7 +404,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
               for (ViewCanvas<DicomImageElement> p : panes) {
                 Boolean cutlines = (Boolean) p.getActionValue(ActionW.SYNCH_CROSSLINE.cmd());
                 if (cutlines != null && cutlines) {
-                  Double val = (Double) image.getTagValue(TagW.SlicePosition);
+                  Double val = (Double) located.getTagValue(TagW.SlicePosition);
                   if (val != null) {
                     mediaEvent.setLocation(val);
                   } else {
@@ -401,8 +420,8 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
         Optional<SliderChangeListener> windowAction = getAction(ActionW.WINDOW);
         Optional<SliderChangeListener> levelAction = getAction(ActionW.LEVEL);
         if (view2d != null
-            && image != view2d.getImage()
-            && image != null
+            && viewImage != view2d.getImage()
+            && viewImage != null
             && windowAction.isPresent()
             && levelAction.isPresent()) {
           Optional<? extends ComboItemListener<?>> presetAction = getAction(ActionW.PRESET);
@@ -421,7 +440,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
                   .filter(PRSpecialElement.class::isInstance)
                   .map(PRSpecialElement.class::cast)
                   .orElse(null);
-          if (pr != null && !PresentationStateReader.isImageApplicable(pr, image)) {
+          if (pr != null && !PresentationStateReader.isImageApplicable(pr, viewImage)) {
             // Remove the calibration included in the PR
             view2d.getImage().initPixelConfiguration();
             pr = null;
@@ -429,14 +448,14 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
           DefaultWlPresentation wlp =
               new DefaultWlPresentation(pr == null ? null : pr.getPrDicomObject(), pixelPadding);
 
-          List<PresetWindowLevel> newPresetList = image.getPresetList(wlp);
+          List<PresetWindowLevel> newPresetList = viewImage.getPresetList(wlp);
 
           // Assume the image cannot display when win =1 and level = 0
           if (oldPreset != null
               || (windowAction.get().getSliderValue() <= 1
                   && levelAction.get().getSliderValue() == 0)) {
             if (isDefaultPresetSelected) {
-              newPreset = image.getDefaultPreset(wlp);
+              newPreset = viewImage.getDefaultPreset(wlp);
             } else {
               if (oldPreset != null) {
                 for (PresetWindowLevel preset : newPresetList) {
@@ -448,7 +467,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
               }
               // set default preset when the old preset is not available anymore
               if (newPreset == null) {
-                newPreset = image.getDefaultPreset(wlp);
+                newPreset = viewImage.getDefaultPreset(wlp);
                 isDefaultPresetSelected = true;
               }
             }
@@ -476,11 +495,11 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
                   .orElse(null);
 
           if (levelMin == null || levelMax == null) {
-            levelMin = Math.min(levelValue - windowValue / 2.0, image.getMinValue(wlp));
-            levelMax = Math.max(levelValue + windowValue / 2.0, image.getMaxValue(wlp));
+            levelMin = Math.min(levelValue - windowValue / 2.0, viewImage.getMinValue(wlp));
+            levelMax = Math.max(levelValue + windowValue / 2.0, viewImage.getMaxValue(wlp));
           } else {
-            levelMin = Math.min(levelMin, image.getMinValue(wlp));
-            levelMax = Math.max(levelMax, image.getMaxValue(wlp));
+            levelMin = Math.min(levelMin, viewImage.getMinValue(wlp));
+            levelMax = Math.max(levelMax, viewImage.getMaxValue(wlp));
           }
 
           // FIX : setting actionInView here without firing a propertyChange avoid another call to
@@ -498,7 +517,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
             n.setParam(ActionW.LEVEL_MAX.cmd(), levelMax);
             n.setParam(ActionW.LUT_SHAPE.cmd(), lutShapeItem);
           }
-          updateWindowLevelComponentsListener(image, view2d);
+          updateWindowLevelComponentsListener(viewImage, view2d);
         }
 
         // SynchData synchData = (SynchData)
@@ -1002,75 +1021,18 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
   }
 
   private void koAction(Feature<?> action, Object selected) {
-    var selectedView = getSelectedViewPane();
     var viewport = getSelectedViewPortPane();
-    boolean tileMode = viewport != null && viewport.isTiled();
-    if (tileMode) {
-      if (selectedView2dContainer instanceof View2dContainer container && selectedView != null) {
-        boolean filterSelection = selected instanceof Boolean;
-        Object selectedKO =
-            filterSelection ? selectedView.getActionValue(ActionW.KO_SELECTION.cmd()) : selected;
-        Boolean enableFilter =
-            (Boolean)
-                (filterSelection ? selected : selectedView.getActionValue(ActionW.KO_FILTER.cmd()));
-        ViewCanvas<DicomImageElement> viewPane = container.getSelectedViewCanvas();
-        int frameIndex =
-            LangUtil.nullToFalse(enableFilter)
-                ? 0
-                : viewPane.getFrameIndex() - viewPane.getTileOffset();
-
-        // KO filtering in tile mode is scoped to the canvases of the tiled viewport
-        for (ViewCanvas<DicomImageElement> view : viewport.getAllViewCanvases()) {
-          if (!(view.getSeries() instanceof DicomSeries) || !(view instanceof View2d)) {
-            continue;
-          }
-
-          KOManager.updateKOFilter(view, selectedKO, enableFilter, frameIndex, false);
-        }
-
-        if (!(selectedView.getSeries() instanceof DicomSeries)) {
-          List<ViewCanvas<DicomImageElement>> panes = selectedView2dContainer.getImagePanels(false);
-          if (!panes.isEmpty()) {
-            selectedView2dContainer.setSelectedImagePane(panes.get(0));
-            return;
-          }
-        }
-      }
+    if (viewport != null && viewport.isTiled()) {
+      // The tiles of a viewport share the KO selection and its filter: the viewport applies them
+      // and lays out its tiles again, instead of each tile reacting on its own
+      boolean filterSelection = selected instanceof Boolean;
+      KOManager.updateKOFilter(
+          viewport, filterSelection ? null : selected, filterSelection ? (Boolean) selected : null);
+      return;
     }
 
     firePropertyChange(
-        ActionW.SYNCH.cmd(), null, new SynchEvent(selectedView, action.cmd(), selected));
-
-    if (tileMode) {
-      Optional<SliderCineListener> cineAction = getAction(ActionW.SCROLL_SERIES);
-      if (cineAction.isPresent() && cineAction.get().isActionEnabled() && selectedView != null) {
-        SliderCineListener moveTroughSliceAction = cineAction.get();
-        boolean koFilterActive =
-            LangUtil.nullToFalse((Boolean) selectedView.getActionValue(ActionW.KO_FILTER.cmd()))
-                && selectedView.getActionValue(ActionW.KO_SELECTION.cmd())
-                    instanceof KOSpecialElement;
-        if (koFilterActive) {
-          // The filtered sequence starts over: jump to its first image
-          if (moveTroughSliceAction.getSliderValue() == 1) {
-            moveTroughSliceAction.stateChanged(moveTroughSliceAction.getSliderModel());
-          } else {
-            moveTroughSliceAction.setSliderValue(1);
-          }
-        } else if (selected instanceof Boolean) {
-          // The KO filter has been turned off: re-display consecutive unfiltered images while
-          // keeping the image of the selected tile in place. The fired value is the pane base
-          // index (each tile adds its own offset).
-          int value = Math.max(1, selectedView.getFrameIndex() - selectedView.getTileOffset() + 1);
-          if (moveTroughSliceAction.getSliderValue() == value) {
-            moveTroughSliceAction.stateChanged(moveTroughSliceAction.getSliderModel());
-          } else {
-            moveTroughSliceAction.setSliderValue(value);
-          }
-        }
-        // A KO selection change with the filter off does not alter the displayed images:
-        // do not touch the scroll position
-      }
-    }
+        ActionW.SYNCH.cmd(), null, new SynchEvent(getSelectedViewPane(), action.cmd(), selected));
   }
 
   private ComboItemListener<ByteLut> newLutAction() {
@@ -1107,6 +1069,7 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
       public void itemStateChanged(Object object) {
         firePropertyChange(
             ActionW.SYNCH.cmd(), null, new SynchEvent(getSelectedViewPane(), action.cmd(), object));
+        realignTiledPanes();
       }
     };
   }
@@ -1371,22 +1334,31 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
       resetWindowLevel();
     } else if (ResetTools.PAN.equals(action)) {
       // Broadcast so the selected view and every PAN-synchronized view re-center through the
-      // per-action gate. A CENTER pan point is the reset signal (see DefaultView2d PAN handling).
+      // per-action gate. A CENTER point would center the view on the image point (0,0), its
+      // corner, which only went unnoticed while the next scroll centered the image again.
       firePropertyChange(
           ActionW.SYNCH.cmd(),
           null,
           new SynchEvent(
-              getSelectedViewPane(), ActionW.PAN.cmd(), new PanPoint(PanPoint.State.CENTER)));
+              getSelectedViewPane(), ActionW.PAN.cmd(), new PanPoint(PanPoint.State.RESET)));
     }
   }
 
   private void resetWindowLevel() {
     // Select the default preset: this updates the window/level sliders and the preset combo and
     // propagates the preset to the views that synchronize it.
-    getAction(ActionW.PRESET).ifPresent(a -> a.setSelectedItem(a.getFirstItem()));
+    Optional<? extends ComboItemListener<?>> presetAction = getAction(ActionW.PRESET);
+    presetAction.ifPresent(a -> a.setSelectedItem(a.getFirstItem()));
     SynchEvent event = new SynchEvent(getSelectedViewPane());
-    getAction(ActionW.WINDOW).ifPresent(a -> event.put(ActionW.WINDOW.cmd(), a.getRealValue()));
-    getAction(ActionW.LEVEL).ifPresent(a -> event.put(ActionW.LEVEL.cmd(), a.getRealValue()));
+    if (presetAction.map(ComboItemListener::getFirstItem).orElse(null)
+        instanceof PresetWindowLevel preset) {
+      // The values of the preset itself: those of the sliders are rounded to a slider step
+      event.put(ActionW.WINDOW.cmd(), preset.getWindow());
+      event.put(ActionW.LEVEL.cmd(), preset.getLevel());
+    } else {
+      getAction(ActionW.WINDOW).ifPresent(a -> event.put(ActionW.WINDOW.cmd(), a.getRealValue()));
+      getAction(ActionW.LEVEL).ifPresent(a -> event.put(ActionW.LEVEL.cmd(), a.getRealValue()));
+    }
     firePropertyChange(ActionW.SYNCH.cmd(), null, event);
   }
 
@@ -1417,6 +1389,14 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
         LangUtil.nullToFalse((Boolean) selectedView.getActionValue(ActionW.FLIP.cmd())));
     getAction(ActionW.WINDOW).ifPresent(a -> event.put(ActionW.WINDOW.cmd(), a.getRealValue()));
     getAction(ActionW.LEVEL).ifPresent(a -> event.put(ActionW.LEVEL.cmd(), a.getRealValue()));
+    // The linked views are back on the default preset too, not on values set by hand
+    getAction(ActionW.PRESET)
+        .map(ComboItemListener::getSelectedItem)
+        .ifPresent(
+            preset -> {
+              event.put(ActionW.PRESET.cmd(), preset);
+              event.put(ActionW.DEFAULT_PRESET.cmd(), true);
+            });
     firePropertyChange(ActionW.SYNCH.cmd(), null, event);
   }
 
@@ -1436,11 +1416,32 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
 
     if (view2d.getSourceImage() == null) {
       enableActions(false);
-      if (view2d.getSeries() != null) {
-        // Let scrolling if only one image is corrupted in the series
-        cineAction.ifPresent(a -> a.enableAction(true));
+      MediaSeries<DicomImageElement> series = view2d.getSeries();
+      if (series != null) {
+        // Let scrolling if only one image is corrupted in the series: from the slice of this pane,
+        // with the listeners of the synch view (cleared above) so that the slider reaches it
+        int maxSlice =
+            series.size(
+                (Filter<DicomImageElement>) view2d.getActionValue(ActionW.FILTERED_SERIES.cmd()));
+        int currentSlice = view2d.getFrameIndex() + 1;
+        cineAction.ifPresent(
+            a -> {
+              a.setSliderMinMaxValue(1, Math.max(1, maxSlice), currentSlice, false);
+              a.enableAction(true);
+            });
+        if (ViewportPane.isTile(view2d)) {
+          // A tile past the end of the series: the KO selection and its filter are the ones of
+          // the viewport and stay reachable from it
+          updateKeyObjectComponentsListener(view2d);
+        }
+        ComboItemListener<SynchView> synchAction = getAction(ActionW.SYNCH).orElse(null);
+        updateAllListeners(
+            selectedView2dContainer,
+            synchAction == null
+                ? SynchView.DEFAULT_STACK
+                : (SynchView) synchAction.getSelectedItem());
       }
-      View2dContainer.UI.updateDynamicTools(view2d.getSeries());
+      View2dContainer.UI.updateDynamicTools(series);
       return false;
     }
 
@@ -1622,7 +1623,12 @@ public class EventManager extends ImageViewerEventManager<DicomImageElement>
     Optional<ImageOpNode> node = view2d.getDisplayOpManager().getNode(WindowOp.OP_NAME);
     if (node.isPresent()) {
       ImageOpNode n = node.get();
-      int imageDataType = ImageConversion.convertToDataType(image.getImage().type());
+      PlanarImage pixels = image.getImage();
+      if (pixels == null) {
+        // The pixel data cannot be read: there is no value range to set up
+        return;
+      }
+      int imageDataType = ImageConversion.convertToDataType(pixels.type());
       PresetWindowLevel preset = (PresetWindowLevel) n.getParam(ActionW.PRESET.cmd());
       boolean defaultPreset =
           LangUtil.nullToTrue((Boolean) n.getParam(ActionW.DEFAULT_PRESET.cmd()));

@@ -19,6 +19,7 @@ import org.weasis.core.api.gui.layout.MigLayoutModel;
 import org.weasis.core.api.gui.util.AbstractItemDialogPage;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.service.WProperties;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.ui.pref.PreferenceDialog;
 import org.weasis.core.util.StringUtil;
 import org.weasis.dicom.viewer2d.CrosshairMark;
@@ -62,7 +63,7 @@ public class MprPrefView extends AbstractItemDialogPage {
 
   private void initGUI() {
     EventManager eventManager = EventManager.getInstance();
-    JLabel lblMode = new JLabel(Messages.getString("auto.center") + StringUtil.COLON);
+    JLabel lblMode = new JLabel(Bundles.field(Messages.getString("auto.center")));
 
     GuiUtils.setPreferredWidth(comboBox3DCursorMode, 270, 150);
     comboBox3DCursorMode.addItem(Messages.getString("never"));
@@ -108,7 +109,7 @@ public class MprPrefView extends AbstractItemDialogPage {
             comboBoxCrosshairStyle));
     add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
 
-    JLabel labelGapSize = new JLabel("Crosshair gap at the center" + StringUtil.COLON); // NON-NLS
+    JLabel labelGapSize = new JLabel(Bundles.field(Messages.getString("MprPrefView.cross_gap")));
     int gapSize = eventManager.getOptions().getIntProperty(View2d.P_CROSSHAIR_CENTER_GAP, 40);
     spinnerCrossGapSize.setValue(gapSize);
     add(
@@ -121,7 +122,7 @@ public class MprPrefView extends AbstractItemDialogPage {
             spinnerCrossGapSize));
     add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
 
-    JLabel labelLayout = new JLabel(Messages.getString("default.layout") + StringUtil.COLON);
+    JLabel labelLayout = new JLabel(Bundles.field(Messages.getString("default.layout")));
     setDefaultLayout();
 
     add(
@@ -134,7 +135,7 @@ public class MprPrefView extends AbstractItemDialogPage {
             comboBoxLayouts));
     add(GuiUtils.boxVerticalStrut(ITEM_SEPARATOR));
 
-    JLabel labelScroll = new JLabel(Messages.getString("mpr.scroll.direction") + StringUtil.COLON);
+    JLabel labelScroll = new JLabel(Bundles.field(Messages.getString("mpr.scroll.direction")));
     boolean neuro = eventManager.getOptions().getBooleanProperty(View2d.P_MPR_SCROLL_NEURO, false);
     comboBoxScrollDirection.setSelectedIndex(neuro ? 1 : 0);
     add(

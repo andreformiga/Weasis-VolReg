@@ -28,6 +28,7 @@ import org.weasis.base.ui.Messages;
 import org.weasis.core.api.gui.util.AppProperties;
 import org.weasis.core.api.gui.util.GuiUtils;
 import org.weasis.core.api.service.WProperties;
+import org.weasis.core.api.util.Bundles;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.ui.util.SimpleTableModel;
 
@@ -38,7 +39,7 @@ public class WeasisAboutBox extends JDialog {
   public WeasisAboutBox(Frame owner) {
     super(
         owner,
-        String.format(Messages.getString("WeasisAboutBox.about"), AppProperties.WEASIS_NAME),
+        Bundles.format(Messages.getString("WeasisAboutBox.about"), AppProperties.WEASIS_NAME),
         true);
     sysTable =
         new JTable(
@@ -95,7 +96,7 @@ public class WeasisAboutBox extends JDialog {
                 Messages.getString("WeasisWin.release"),
                 preferences.getProperty("weasis.copyrights", ""),
                 AppProperties.WEASIS_NAME,
-                "https://github.com/nroduit/Weasis/blob/master/3rd-party-licenses.md",
+                "https://github.com/nroduit/Weasis/blob/4.8.x/3rd-party-licenses.md",
                 Messages.getString("WeasisWin.otherSoft"),
                 System.getProperty("os.name"),
                 System.getProperty("os.version"),

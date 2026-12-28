@@ -118,7 +118,7 @@ public class View3DFactory implements SeriesViewerFactory {
       return instance;
     }
 
-    showOpenglErrorMessage(GuiUtils.getUICore().getBaseArea());
+    showOpenglErrorMessage(GuiUtils.getUICore().getActiveWindow());
     return null;
   }
 
@@ -299,7 +299,7 @@ public class View3DFactory implements SeriesViewerFactory {
     prefButton.addActionListener(
         e -> {
           SwingUtilities.getWindowAncestor(prefButton).dispose();
-          Window win = GuiUtils.getUICore().getApplicationWindow();
+          Window win = GuiUtils.getUICore().getActiveWindow();
           ColorLayerUI layer = ColorLayerUI.createTransparentLayerUI(win);
           PreferenceDialog dialog = new PreferenceDialog(win);
           dialog.showPage(NAME);
