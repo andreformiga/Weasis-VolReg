@@ -50,7 +50,18 @@ public final class RegisteredMpr {
       return;
     }
     if (!MprController.link(views[0].getMprController(), views[1].getMprController())) {
-      LOGGER.warn("The registered pair does not share a grid, its planes are not linked");
+      var a = views[0].getMprController().getVolume();
+      var b = views[1].getMprController().getVolume();
+      // Sizes and voxel steps only, no patient data
+      LOGGER.warn(
+          "The registered pair does not share a grid, its planes are not linked: size {} and {},"
+              + " voxel step {} and {}, basic {} and {}",
+          a == null ? null : a.getSize(),
+          b == null ? null : b.getSize(),
+          a == null ? null : a.getPixelRatio(),
+          b == null ? null : b.getPixelRatio(),
+          a != null && a.isBasic(),
+          b != null && b.isBasic());
       return;
     }
     // The crosshair tool is available once the planes are linked

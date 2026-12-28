@@ -87,4 +87,11 @@ class RegisteredExtentTest {
     var p = RegisteredExtent.Padding.of(IDENTITY, points, plane(60, 100));
     assertEquals(RegisteredExtent.Padding.MAX_SIZE, 100 + p.left() + p.right());
   }
+
+  @Test
+  void the_step_is_the_median_distance_with_the_direction_of_the_stack() {
+    assertEquals(
+        0.38, RegisteredExtent.medianStep(new double[] {0.38, 0.3801, 0.38, 0.76, 0.38}), 1e-9);
+    assertEquals(-1.2, RegisteredExtent.medianStep(new double[] {-1.2, -1.2, -2.4}), 1e-9);
+  }
 }

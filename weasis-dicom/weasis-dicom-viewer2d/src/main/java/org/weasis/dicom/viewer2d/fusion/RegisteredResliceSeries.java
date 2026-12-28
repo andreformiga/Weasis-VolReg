@@ -174,15 +174,19 @@ public final class RegisteredResliceSeries extends DicomSeries {
     return corners;
   }
 
-  /** Signed distance along the normal between two fixed slices, on average. */
+  /** Signed distance along the normal between two fixed slices: the median, as the MPR stack. */
   private static double stepOf(List<DicomImageElement> slices) {
     if (slices.size() < 2) {
       return 0;
     }
-    var first = slices.get(0).getRawSliceGeometry();
-    var last = slices.get(slices.size() - 1).getRawSliceGeometry();
-    double span = new Vector3d(last.getTLHC()).sub(first.getTLHC()).dot(first.getNormal());
-    return span / (slices.size() - 1);
+    var normal = slices.get(0).getRawSliceGeometry().getNormal();
+    double[] steps = new double[slices.size() - 1];
+    for (int i = 1; i < slices.size(); i++) {
+      var previous = slices.get(i - 1).getRawSliceGeometry().getTLHC();
+      var current = slices.get(i).getRawSliceGeometry().getTLHC();
+      steps[i - 1] = new Vector3d(current).sub(previous).dot(normal);
+    }
+    return RegisteredExtent.medianStep(steps);
   }
 
   /**

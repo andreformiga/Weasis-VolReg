@@ -9,6 +9,7 @@
  */
 package org.weasis.dicom.viewer2d.fusion;
 
+import java.util.Arrays;
 import java.util.List;
 import org.joml.Vector3d;
 import org.weasis.dicom.codec.geometry.GeometryOfSlice;
@@ -55,6 +56,18 @@ record RegisteredExtent(int first, int last) {
     first = Math.max(Math.min(first, (int) Math.floor(min)), -MAX_EXTRA);
     last = Math.min(Math.max(last, (int) Math.ceil(max)), count - 1 + MAX_EXTRA);
     return new RegisteredExtent(first, last);
+  }
+
+  /** Median of the distances between consecutive slices, with the direction of the stack. */
+  static double medianStep(double[] steps) {
+    double[] magnitudes = new double[steps.length];
+    double total = 0;
+    for (int i = 0; i < steps.length; i++) {
+      magnitudes[i] = Math.abs(steps[i]);
+      total += steps[i];
+    }
+    Arrays.sort(magnitudes);
+    return Math.copySign(magnitudes[magnitudes.length / 2], total);
   }
 
   int count() {
