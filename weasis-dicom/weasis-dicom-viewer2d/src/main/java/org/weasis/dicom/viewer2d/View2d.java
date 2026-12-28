@@ -189,6 +189,7 @@ public class View2d extends DefaultView2d<DicomImageElement> {
 
     // TODO should be a lazy instantiation
     getViewButtons().add(KOComponentFactory.buildKoSelectionButton());
+    getViewButtons().add(new PlaneLabelButton(this));
     this.koStarButton = KOComponentFactory.buildKoStarButton(this);
     koStarButton.setPosition(GridBagConstraints.NORTHEAST);
     getViewButtons().add(koStarButton);

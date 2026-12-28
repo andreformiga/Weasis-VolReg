@@ -669,6 +669,11 @@ public class MprController
     return linked != null;
   }
 
+  /** The controller of the registered series shown on the same plane, or null. */
+  public MprController getLinkedController() {
+    return linked;
+  }
+
   /**
    * Shows the crosshair in the planes while the crosshair tool is on, and lets a click move it
    * anywhere in the plane. Meant for the planes of a registered pair, which hide it otherwise.

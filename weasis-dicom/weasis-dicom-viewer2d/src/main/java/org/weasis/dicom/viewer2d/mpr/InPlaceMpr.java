@@ -114,6 +114,33 @@ public final class InPlaceMpr {
     return mprView;
   }
 
+  /**
+   * Shows another plane of the volume in the view, at the same anatomical point, and does the same
+   * in the view of the registered series linked to it, so that the pair stays on one plane.
+   */
+  public static void changePlane(MprView view, Plane plane) {
+    MprController controller = view.getMprController();
+    if (plane == null || plane == view.getPlane() || controller.getVolume() == null) {
+      return;
+    }
+    MprController other = controller.getLinkedController();
+    switchPlane(view, plane);
+    if (other != null) {
+      other.getMprViews().forEach(v -> switchPlane(v, plane));
+    }
+    EventManager eventManager = EventManager.getInstance();
+    if (eventManager.getSelectedViewPane() == view) {
+      eventManager.updateComponentsListener(view);
+    }
+  }
+
+  private static void switchPlane(MprView view, Plane plane) {
+    MprController controller = view.getMprController();
+    controller.getMprAxis(view.getPlane()).setMprView(null);
+    view.changePlane(plane);
+    ObliqueMpr.showPlane(controller, view, plane);
+  }
+
   /** Puts the plain 2D view of the series back in place of the MPR view. */
   public static View2d close(
       EventManager eventManager, ImageViewerPlugin<DicomImageElement> container, MprView mprView) {
