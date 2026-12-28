@@ -1296,10 +1296,24 @@ public class MprController
     if (source.getViewScale() != target.getViewScale()) {
       to.zoom(source.getViewScale());
     }
-    if (source.getModelOffsetX() != target.getModelOffsetX()
-        || source.getModelOffsetY() != target.getModelOffsetY()) {
-      to.setCenter(source.getModelOffsetX(), source.getModelOffsetY());
+    // The image of each volume is centered on its own center: shift the pan by the distance
+    // between the two centers so that a patient point stays at the same place on the screen.
+    Vector3d shift = from.getMprController().panShiftToLinked(from);
+    double x = source.getModelOffsetX() + shift.x;
+    double y = source.getModelOffsetY() + shift.y;
+    if (x != target.getModelOffsetX() || y != target.getModelOffsetY()) {
+      to.setCenter(x, y);
     }
+  }
+
+  /** Shift in the image of a view, from its volume's center to the linked volume's. */
+  private Vector3d panShiftToLinked(MprView view) {
+    if (linked == null || volume == null || linked.volume == null) {
+      return new Vector3d();
+    }
+    Vector3d centers =
+        LinkedGrid.panShift(linkOffset, volume.getSliceSize(), linked.volume.getSliceSize());
+    return axesControl.toDisplay(centers, view);
   }
 
   public void unlink() {

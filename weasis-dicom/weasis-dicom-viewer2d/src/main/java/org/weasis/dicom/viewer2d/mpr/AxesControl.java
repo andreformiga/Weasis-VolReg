@@ -332,4 +332,11 @@ public class AxesControl {
     center = other.getCenter().add(gridOffset);
     setGlobalRotation(other.globalRotation);
   }
+
+  /** A shift of the volume space as it appears in the image of a canvas (no recentering). */
+  Vector3d toDisplay(Vector3d shift, SliceCanvas canvas) {
+    Vector3d result = new Vector3d(shift);
+    applyRotationMatrix(result, canvas);
+    return result;
+  }
 }

@@ -32,4 +32,15 @@ public final class LinkedGrid {
         && Math.abs(a.y - b.y) <= RATIO_TOLERANCE * a.y
         && Math.abs(a.z - b.z) <= RATIO_TOLERANCE * a.z;
   }
+
+  /**
+   * The shift of the pan, in the space of the center, that keeps a patient point at the same place
+   * on the screen: the image of a volume is centered on that volume, not on the patient point.
+   *
+   * @param gridOffset the center of the second volume minus the one of the first, for one point
+   */
+  public static Vector3d panShift(Vector3d gridOffset, int fromSliceSize, int toSliceSize) {
+    double half = (toSliceSize - fromSliceSize) / 2.0;
+    return new Vector3d(gridOffset).sub(half, half, half);
+  }
 }

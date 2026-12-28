@@ -56,4 +56,23 @@ class LinkedGridOffsetTest {
     assertFalse(LinkedGrid.similar(new Vector3d(1, 1, 1), new Vector3d(1, 1, 1.001)));
     assertTrue(LinkedGrid.similar(new Vector3d(1, 1, 1), new Vector3d(1, 1, 1.00001)));
   }
+
+  @Test
+  void a_patient_point_stays_at_the_same_place_on_the_screen_after_the_pan_shift() {
+    Vector3d small = new Vector3d(100, 80, 40);
+    Vector3d large = new Vector3d(140, 100, 60);
+    Vector3d shift = new Vector3d(20, 10, 8);
+    Vector3d voxel = new Vector3d(37, 21, 11);
+    Vector3d inSmall = LinkedGrid.centerOfVoxel(voxel, RATIO, small, 160);
+    Vector3d inLarge = LinkedGrid.centerOfVoxel(new Vector3d(voxel).add(shift), RATIO, large, 200);
+    Vector3d gridOffset = new Vector3d(inLarge).sub(inSmall);
+    Vector3d pan = LinkedGrid.panShift(gridOffset, 160, 200);
+    // The screen position of a point is its place in the image, from the image center, minus the
+    // pan
+    double panA = 12.5;
+    double screenA = inSmall.x - 160 / 2.0 - panA;
+    double screenB = inLarge.x - 200 / 2.0 - (panA + pan.x);
+    assertEquals(screenA, screenB, 1e-9);
+    assertEquals(inSmall.y - 80 - (0), inLarge.y - 100 - pan.y, 1e-9);
+  }
 }
