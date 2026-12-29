@@ -9,9 +9,11 @@
  */
 package org.weasis.dicom.explorer.main;
 
+import java.awt.Dimension;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import net.miginfocom.swing.MigLayout;
 import org.weasis.core.api.util.FontItem;
 import org.weasis.core.api.util.ResourceUtil;
 import org.weasis.core.api.util.ResourceUtil.ActionIcon;
@@ -39,6 +41,9 @@ public class LoadingTaskPanel extends JPanel {
   }
 
   private void init() {
+    // Controls on the first row, the message on its own row: a flow layout wraps in the narrow
+    // explorer panel but is given the height of one row, which clips the wrapped text.
+    setLayout(new MigLayout("insets 2 4 2 4, gapx 4, gapy 0", "[][]", "[]")); // NON-NLS
     message.setFont(FontItem.MICRO_SEMIBOLD.getFont());
     if (globalLoadingManager) {
       JButton globalResumeButton = new JButton(ResourceUtil.getIcon(ActionIcon.EXECUTE));
@@ -78,9 +83,14 @@ public class LoadingTaskPanel extends JPanel {
     if (task != null) {
       message.setText(task.getMessage());
     }
-    this.add(message);
+    this.add(message, "newline, span, growx, wmin 0"); // NON-NLS
     this.revalidate();
     this.repaint();
+  }
+
+  @Override
+  public Dimension getMaximumSize() {
+    return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
   }
 
   public void setMessage(String msg) {
