@@ -464,8 +464,8 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       float midY,
       Modality mod) {
     Series series = (Series) view2DPane.getSeries();
-    MediaSeriesGroup study = getParent(series, DicomModel.study);
-    MediaSeriesGroup patient = getParent(series, DicomModel.patient);
+    MediaSeriesGroup study = getParentOfSource(series, DicomModel.study);
+    MediaSeriesGroup patient = getParentOfSource(series, DicomModel.patient);
 
     float drawY =
         paintTopLeftCorner(g2, modality, patient, study, series, image, fontHeight, hideMin);
@@ -857,6 +857,16 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       int shiftY = bound.height - border - size;
       g2.fillRect(border + shiftX, shiftY, size - 1, size - 1);
     }
+  }
+
+  /**
+   * A reconstructed series is not in the model: its parents are those of the series it comes from.
+   */
+  private MediaSeriesGroup getParentOfSource(Series series, TreeModelNode node) {
+    MediaSeriesGroup parent = getParent(series, node);
+    return parent != null
+        ? parent
+        : getParent(FusionController.resolveSourceSeries(view2DPane), node);
   }
 
   public static MediaSeriesGroup getParent(
