@@ -782,12 +782,155 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
             progress -> reportProgress(progressListener, 0.5 + 0.5 * progress),
             cancelRequested);
     logElapsed("Cranium refinement", t0);
+    refined =
+        refineOnBone(fixedImage, movingImage, params, fixedMask, center, refined, cancelRequested);
+    logElapsed("Bone refinement", t0);
     return new Outcome(
         refined.fixedToMoving4x4(),
         refined.metricValue(),
         refined.iterations(),
         refined.stopCondition(),
         disagreement);
+  }
+
+  /** Soft tissue and the displaced flap are flattened: only the bone edges drive this last fit. */
+  static final double BONE_FLOOR_HU = 0.0;
+
+  static final double BONE_CEILING_HU = 600.0;
+  static final double BONE_THRESHOLD_HU = 250.0;
+  static final double BONE_BAND_MM = 4.0;
+
+  /** A bone fit that moves the pose further than this has locked onto something else. */
+  static final double MAX_BONE_SHIFT_MM = 3.0;
+
+  /** Tighter than the general stop: the bone edges are sharp and the step shrinks in noise. */
+  static final double BONE_MIN_STEP = 1.0e-6;
+
+  /**
+   * Last stage of the cranium search: mean squares on the images clamped to a bone range, over a
+   * band around the fixed bone, so that the window, the kernel and the soft tissue changes (clot,
+   * edema, scalp) weigh less than the skull itself. Keeps the previous pose if the fit moves it too
+   * far.
+   */
+  private static Outcome refineOnBone(
+      Image fixedImage,
+      Image movingImage,
+      RegistrationParameters params,
+      Image fixedMask,
+      double[] center,
+      Outcome previous,
+      BooleanSupplier cancelRequested) {
+    Image fixedBone = null;
+    Image movingBone = null;
+    Image bone = null;
+    Image band = null;
+    Image boneMask = null;
+    try {
+      fixedBone =
+          SimpleITK.clamp(fixedImage, PixelIDValueEnum.sitkFloat32, BONE_FLOOR_HU, BONE_CEILING_HU);
+      movingBone =
+          SimpleITK.clamp(
+              movingImage, PixelIDValueEnum.sitkFloat32, BONE_FLOOR_HU, BONE_CEILING_HU);
+      bone = SimpleITK.greater(fixedImage, BONE_THRESHOLD_HU);
+      VectorDouble spacing = fixedImage.getSpacing();
+      VectorUInt32 radius = new VectorUInt32();
+      for (int i = 0; i < 3; i++) {
+        radius.add(Math.max(1, Math.round(BONE_BAND_MM / spacing.get(i))));
+      }
+      band = SimpleITK.binaryDilate(bone, radius);
+      boneMask = SimpleITK.and(band, fixedMask);
+      Outcome bonePose =
+          registerFrom(
+              fixedBone,
+              movingBone,
+              withMinStep(fineLevels(params), BONE_MIN_STEP),
+              true,
+              1,
+              null,
+              CraniumStart.fromMatrix4x4(center, previous.fixedToMoving4x4()),
+              boneMask,
+              null,
+              cancelRequested);
+      double moved =
+          maxDisplacementMm(
+              probePoints(fixedImage), previous.fixedToMoving4x4(), bonePose.fixedToMoving4x4());
+      note(
+          "Bone refinement moved the pose by up to {} mm, bone-range mean squares {}",
+          String.format("%.2f", moved),
+          String.format("%.2f", bonePose.metricValue()));
+      if (moved > MAX_BONE_SHIFT_MM) {
+        note("Bone refinement rejected: the shift exceeds {} mm", MAX_BONE_SHIFT_MM);
+        return previous;
+      }
+      logResidualMap(
+          fixedBone, movingBone, boneMask, center, bonePose.fixedToMoving4x4(), cancelRequested);
+      return new Outcome(
+          bonePose.fixedToMoving4x4(),
+          previous.metricValue(),
+          previous.iterations() + bonePose.iterations(),
+          bonePose.stopCondition(),
+          previous.startDisagreementMm());
+    } finally {
+      for (var item : new Image[] {fixedBone, movingBone, bone, band, boneMask}) {
+        if (item != null) {
+          item.delete();
+        }
+      }
+    }
+  }
+
+  /** Numbers only, to see afterwards whether a visible step is global, local or a scale. */
+  private static void logResidualMap(
+      Image fixedBone,
+      Image movingBone,
+      Image boneMask,
+      double[] center,
+      double[] pose,
+      BooleanSupplier cancelRequested) {
+    long t0 = System.nanoTime();
+    try {
+      ResidualMap.Result map =
+          ResidualMap.measure(fixedBone, movingBone, boneMask, center, pose, cancelRequested);
+      if (map == null) {
+        note("Residual map: not enough bone to split the skull in sectors");
+        return;
+      }
+      for (ResidualMap.Sector s : map.sectors()) {
+        note(
+            "Residual map {}: bone voxels {}, offset of the registered series ({}, {}, {}) mm,"
+                + " length {} mm",
+            s.name(),
+            s.voxels(),
+            mm(s.offset()[0]),
+            mm(s.offset()[1]),
+            mm(s.offset()[2]),
+            mm(
+                Math.sqrt(
+                    s.offset()[0] * s.offset()[0]
+                        + s.offset()[1] * s.offset()[1]
+                        + s.offset()[2] * s.offset()[2])));
+      }
+      ResidualFit.Result fit = map.fit();
+      note(
+          "Residual map fit: common offset ({}, {}, {}) mm, scale {} % (x {} %, y {} %, z {} %),"
+              + " spread around the mean {} mm, unexplained after the scale {} mm",
+          mm(fit.commonShift()[0]),
+          mm(fit.commonShift()[1]),
+          mm(fit.commonShift()[2]),
+          mm(100 * fit.scale()),
+          mm(100 * fit.axisScale()[0]),
+          mm(100 * fit.axisScale()[1]),
+          mm(100 * fit.axisScale()[2]),
+          mm(fit.rmsAroundMean()),
+          mm(fit.rmsAfterScale()));
+    } catch (RuntimeException e) {
+      LOGGER.warn("Residual map skipped", e);
+    }
+    note("Residual map took {} s", mm((System.nanoTime() - t0) / 1.0e9));
+  }
+
+  private static String mm(double value) {
+    return String.format(java.util.Locale.ROOT, "%.2f", value);
   }
 
   /** Largest pose difference between the best outcome and the ones with a similar metric. */
@@ -822,6 +965,23 @@ public class SimpleItkRigidRegistrationService implements VolumeRegistrationServ
         Arrays.copyOfRange(p.shrinkFactors(), from, n),
         Arrays.copyOfRange(p.smoothingSigmasMm(), from, n),
         p.maxIterations());
+  }
+
+  private static RegistrationParameters withMinStep(RegistrationParameters p, double minStep) {
+    return new RegistrationParameters(
+        p.histogramBins(),
+        p.samplingPercentage(),
+        p.learningRate(),
+        minStep,
+        p.maxIterations(),
+        p.relaxationFactor(),
+        p.shrinkFactors(),
+        p.smoothingSigmasMm(),
+        p.alignGeometryCenters(),
+        p.verifyWithSecondStart(),
+        p.meanSquares(),
+        p.headMask(),
+        p.multiStart());
   }
 
   private static RegistrationParameters withLevels(
