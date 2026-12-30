@@ -61,6 +61,8 @@ import org.weasis.dicom.codec.geometry.PatientOrientation.Biped;
 import org.weasis.dicom.codec.geometry.VectorUtils;
 import org.weasis.dicom.explorer.DicomModel;
 import org.weasis.dicom.viewer2d.fusion.FusionColorBar;
+import org.weasis.dicom.viewer2d.fusion.FusionController;
+import org.weasis.dicom.viewer2d.fusion.RegisteredDates;
 import org.weasis.dicom.viewer2d.mpr.MprController;
 import org.weasis.dicom.viewer2d.mpr.MprView;
 import org.weasis.opencv.data.PlanarImage;
@@ -523,11 +525,19 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       boolean hideMin) {
     CornerInfoData corner = modality.getCornerInfo(CornerDisplay.TOP_RIGHT);
     float drawY = fontHeight;
+    String dateOffset =
+        FusionController.registeredPairOf(view2DPane)
+            .flatMap(RegisteredDates::offsetText)
+            .orElse(null);
 
     for (TagView info : corner.getInfos()) {
-      if (info != null && (hideMin || info.containsTag(TagD.get(Tag.SeriesDate)))) {
+      boolean isDate = info != null && info.containsTag(TagD.get(Tag.SeriesDate));
+      if (info != null && (hideMin || isDate)) {
         String text = getFormattedTag(info, patient, study, series, image);
         if (text != null) {
+          if (isDate && dateOffset != null) {
+            text += " (" + dateOffset + ")";
+          }
           FontTools.paintFontOutline(
               g2,
               text,
@@ -974,19 +984,18 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       MediaSeriesGroup study,
       MediaSeries<DicomImageElement> series,
       ImageElement image) {
-    if (image.containTagKey(tag)) {
-      return image.getTagValue(tag);
+    // A derived image can hold a tag with no value: look further up, as for a missing tag
+    Object value = image.getTagValue(tag);
+    if (value == null) {
+      value = series.getTagValue(tag);
     }
-    if (series.containTagKey(tag)) {
-      return series.getTagValue(tag);
+    if (value == null && study != null) {
+      value = study.getTagValue(tag);
     }
-    if (study != null && study.containTagKey(tag)) {
-      return study.getTagValue(tag);
+    if (value == null && patient != null) {
+      value = patient.getTagValue(tag);
     }
-    if (patient != null && patient.containTagKey(tag)) {
-      return patient.getTagValue(tag);
-    }
-    return null;
+    return value;
   }
 
   private record OrientationInfo(Plan plan, String colLeft, String rowTop) {}
