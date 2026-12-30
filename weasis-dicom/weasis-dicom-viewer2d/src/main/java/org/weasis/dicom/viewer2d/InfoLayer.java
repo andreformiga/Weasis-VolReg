@@ -61,6 +61,8 @@ import org.weasis.dicom.codec.geometry.PatientOrientation.Biped;
 import org.weasis.dicom.codec.geometry.VectorUtils;
 import org.weasis.dicom.explorer.DicomModel;
 import org.weasis.dicom.viewer2d.fusion.FusionColorBar;
+import org.weasis.dicom.viewer2d.fusion.FusionController;
+import org.weasis.dicom.viewer2d.fusion.RegisteredDates;
 import org.weasis.dicom.viewer2d.mpr.MprController;
 import org.weasis.dicom.viewer2d.mpr.MprView;
 import org.weasis.opencv.data.PlanarImage;
@@ -72,6 +74,12 @@ import org.weasis.opencv.op.lut.DefaultWlPresentation;
  * @author Nicolas Roduit
  */
 public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
+  /** Background and text of the registered date line: older, same or unknown, newer. */
+  private static final Color[][] DATE_BADGE_COLORS = {
+    {new Color(106, 106, 52), new Color(240, 240, 190)},
+    {new Color(70, 70, 70), new Color(235, 235, 235)},
+    {new Color(35, 85, 120), new Color(200, 230, 250)}
+  };
 
   public InfoLayer(ViewCanvas<DicomImageElement> view2DPane) {
     this(view2DPane, true);
@@ -462,8 +470,8 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       float midY,
       Modality mod) {
     Series series = (Series) view2DPane.getSeries();
-    MediaSeriesGroup study = getParent(series, DicomModel.study);
-    MediaSeriesGroup patient = getParent(series, DicomModel.patient);
+    MediaSeriesGroup study = getParentOfSource(series, DicomModel.study);
+    MediaSeriesGroup patient = getParentOfSource(series, DicomModel.patient);
 
     float drawY =
         paintTopLeftCorner(g2, modality, patient, study, series, image, fontHeight, hideMin);
@@ -523,21 +531,47 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       boolean hideMin) {
     CornerInfoData corner = modality.getCornerInfo(CornerDisplay.TOP_RIGHT);
     float drawY = fontHeight;
+    RegisteredDates.Line registeredLine =
+        FusionController.registeredPairOf(view2DPane).flatMap(RegisteredDates::line).orElse(null);
 
     for (TagView info : corner.getInfos()) {
-      if (info != null && (hideMin || info.containsTag(TagD.get(Tag.SeriesDate)))) {
-        String text = getFormattedTag(info, patient, study, series, image);
+      boolean isDate = info != null && info.containsTag(TagD.get(Tag.SeriesDate));
+      if (info != null && (hideMin || isDate)) {
+        boolean registeredDate = isDate && registeredLine != null;
+        String text =
+            registeredDate
+                ? registeredLine.text()
+                : getFormattedTag(info, patient, study, series, image);
         if (text != null) {
-          FontTools.paintFontOutline(
-              g2,
-              text,
-              bound.width - g2.getFontMetrics().stringWidth(text) - (float) border,
-              drawY);
+          float x = bound.width - g2.getFontMetrics().stringWidth(text) - (float) border;
+          if (registeredDate) {
+            paintDateBadge(g2, registeredLine, x, drawY, fontHeight);
+          } else {
+            FontTools.paintFontOutline(g2, text, x, drawY);
+          }
           drawY += fontHeight;
         }
       }
     }
     return drawY;
+  }
+
+  /** The date line of the registered series stands out on a tinted band. */
+  private void paintDateBadge(
+      Graphics2D g2, RegisteredDates.Line line, float x, float baseline, int fontHeight) {
+    String text = line.text();
+    FontMetrics metrics = g2.getFontMetrics();
+    int pad = GuiUtils.getScaleLength(4);
+    g2.setPaint(DATE_BADGE_COLORS[line.direction() + 1][0]);
+    g2.fillRoundRect(
+        (int) x - pad,
+        (int) baseline - metrics.getAscent() - 1,
+        metrics.stringWidth(text) + 2 * pad,
+        fontHeight,
+        pad * 2,
+        pad * 2);
+    FontTools.paintColorFontOutline(
+        g2, text, x, baseline, DATE_BADGE_COLORS[line.direction() + 1][1]);
   }
 
   private float paintBottomRightCorner(
@@ -849,6 +883,16 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
     }
   }
 
+  /**
+   * A reconstructed series is not in the model: its parents are those of the series it comes from.
+   */
+  private MediaSeriesGroup getParentOfSource(Series series, TreeModelNode node) {
+    MediaSeriesGroup parent = getParent(series, node);
+    return parent != null
+        ? parent
+        : getParent(FusionController.resolveSourceSeries(view2DPane), node);
+  }
+
   public static MediaSeriesGroup getParent(
       MediaSeries<DicomImageElement> series, TreeModelNode node) {
     if (series != null) {
@@ -974,19 +1018,18 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       MediaSeriesGroup study,
       MediaSeries<DicomImageElement> series,
       ImageElement image) {
-    if (image.containTagKey(tag)) {
-      return image.getTagValue(tag);
+    // A derived image can hold a tag with no value: look further up, as for a missing tag
+    Object value = image.getTagValue(tag);
+    if (value == null) {
+      value = series.getTagValue(tag);
     }
-    if (series.containTagKey(tag)) {
-      return series.getTagValue(tag);
+    if (value == null && study != null) {
+      value = study.getTagValue(tag);
     }
-    if (study != null && study.containTagKey(tag)) {
-      return study.getTagValue(tag);
+    if (value == null && patient != null) {
+      value = patient.getTagValue(tag);
     }
-    if (patient != null && patient.containTagKey(tag)) {
-      return patient.getTagValue(tag);
-    }
-    return null;
+    return value;
   }
 
   private record OrientationInfo(Plan plan, String colLeft, String rowTop) {}
