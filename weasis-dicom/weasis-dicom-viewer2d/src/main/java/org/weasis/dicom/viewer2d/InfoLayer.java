@@ -74,6 +74,12 @@ import org.weasis.opencv.op.lut.DefaultWlPresentation;
  * @author Nicolas Roduit
  */
 public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
+  /** Background and text of the registered date line: older, same or unknown, newer. */
+  private static final Color[][] DATE_BADGE_COLORS = {
+    {new Color(106, 106, 52), new Color(240, 240, 190)},
+    {new Color(70, 70, 70), new Color(235, 235, 235)},
+    {new Color(35, 85, 120), new Color(200, 230, 250)}
+  };
 
   public InfoLayer(ViewCanvas<DicomImageElement> view2DPane) {
     this(view2DPane, true);
@@ -525,29 +531,47 @@ public class InfoLayer extends AbstractInfoLayer<DicomImageElement> {
       boolean hideMin) {
     CornerInfoData corner = modality.getCornerInfo(CornerDisplay.TOP_RIGHT);
     float drawY = fontHeight;
-    String dateOffset =
-        FusionController.registeredPairOf(view2DPane)
-            .flatMap(RegisteredDates::offsetText)
-            .orElse(null);
+    RegisteredDates.Line registeredLine =
+        FusionController.registeredPairOf(view2DPane).flatMap(RegisteredDates::line).orElse(null);
 
     for (TagView info : corner.getInfos()) {
       boolean isDate = info != null && info.containsTag(TagD.get(Tag.SeriesDate));
       if (info != null && (hideMin || isDate)) {
-        String text = getFormattedTag(info, patient, study, series, image);
+        boolean registeredDate = isDate && registeredLine != null;
+        String text =
+            registeredDate
+                ? registeredLine.text()
+                : getFormattedTag(info, patient, study, series, image);
         if (text != null) {
-          if (isDate && dateOffset != null) {
-            text += " (" + dateOffset + ")";
+          float x = bound.width - g2.getFontMetrics().stringWidth(text) - (float) border;
+          if (registeredDate) {
+            paintDateBadge(g2, registeredLine, x, drawY, fontHeight);
+          } else {
+            FontTools.paintFontOutline(g2, text, x, drawY);
           }
-          FontTools.paintFontOutline(
-              g2,
-              text,
-              bound.width - g2.getFontMetrics().stringWidth(text) - (float) border,
-              drawY);
           drawY += fontHeight;
         }
       }
     }
     return drawY;
+  }
+
+  /** The date line of the registered series stands out on a tinted band. */
+  private void paintDateBadge(
+      Graphics2D g2, RegisteredDates.Line line, float x, float baseline, int fontHeight) {
+    String text = line.text();
+    FontMetrics metrics = g2.getFontMetrics();
+    int pad = GuiUtils.getScaleLength(4);
+    g2.setPaint(DATE_BADGE_COLORS[line.direction() + 1][0]);
+    g2.fillRoundRect(
+        (int) x - pad,
+        (int) baseline - metrics.getAscent() - 1,
+        metrics.stringWidth(text) + 2 * pad,
+        fontHeight,
+        pad * 2,
+        pad * 2);
+    FontTools.paintColorFontOutline(
+        g2, text, x, baseline, DATE_BADGE_COLORS[line.direction() + 1][1]);
   }
 
   private float paintBottomRightCorner(
