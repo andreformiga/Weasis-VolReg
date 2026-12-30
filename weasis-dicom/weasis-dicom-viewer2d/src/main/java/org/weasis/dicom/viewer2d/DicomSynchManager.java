@@ -189,12 +189,20 @@ public class DicomSynchManager extends SynchManager<DicomImageElement> {
     }
 
     // Force drawing crosslines without changing the slice position
-    boolean isMprOrOblique = eventManager.getSelectedView2dContainer() instanceof MprContainer;
-    if (!isMprOrOblique) {
+    if (!isMprPlane(eventManager.getSelectedView2dContainer(), viewPane)) {
       eventManager
           .getAction(ActionW.SCROLL_SERIES)
           .ifPresent(a -> a.stateChanged(a.getSliderModel()));
     }
+  }
+
+  /**
+   * An MPR plane, in the MPR container or reconstructed in the view of a series, has a position
+   * that the slice slider only rounds: applying the slider again would move the plane.
+   */
+  static boolean isMprPlane(
+      ImageViewerPlugin<DicomImageElement> container, ViewCanvas<DicomImageElement> viewPane) {
+    return container instanceof MprContainer || viewPane instanceof MprView;
   }
 
   private void handleMultipleViewsInStack(
