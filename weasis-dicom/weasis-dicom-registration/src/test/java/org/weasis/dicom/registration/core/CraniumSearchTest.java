@@ -34,6 +34,11 @@ class CraniumSearchTest {
   private static final double[] FIXED_HEAD_CENTER = {0, 0, 0};
   private static final double[] MOVING_HEAD_CENTER = {30, -20, -500};
 
+  /** The bone flap of the moving head sits displaced in the skull defect. */
+  private static final double[] FLAP_SHIFT_MM = {6, 4, 5};
+
+  private static double[] flap;
+
   @BeforeAll
   static void loadSimpleItk() {
     boolean loaded;
@@ -86,7 +91,7 @@ class CraniumSearchTest {
       double[] expected = fixedIsOblique ? inAxial : inOblique;
       double[] actual = apply(m, from);
       for (int i = 0; i < 3; i++) {
-        assertEquals(expected[i], actual[i], 3.0, "axis " + i + " for head point");
+        assertEquals(expected[i], actual[i], 1.0, "axis " + i + " for head point");
       }
     }
   }
@@ -112,7 +117,9 @@ class CraniumSearchTest {
                   + direction[r * 3 + 2] * half[2]);
     }
     Image image = grid(size, origin, direction);
+    flap = FLAP_SHIFT_MM;
     fill(image, false, PITCH, 0, YAW, MOVING_HEAD_CENTER, 0);
+    flap = null;
     return image;
   }
 
@@ -184,6 +191,11 @@ class CraniumSearchTest {
       return v;
     }
     boolean defect = ellipsoid(h, 40, 40, 60, 25, 25, 25) <= 1;
+    if (defect
+        && flap != null
+        && ellipsoid(h, 40 + flap[0], 40 + flap[1], 60 + flap[2], 23, 23, 23) <= 1) {
+      return 1000;
+    }
     return defect ? 40 : 1000;
   }
 
